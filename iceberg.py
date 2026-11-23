@@ -1114,6 +1114,8 @@ _FLAG_DIRECTIVES = {
     "convergence_warning": "relationship shifting fast; the pace needs a cause behind it.",
     # [2026-10-11 청소 C12] echo_warning·redemption_warning 걷음 — 422판 켜짐 0·0. 응답은 10-10부터 Mira 몫이고
     #   Mira 응답 칸이 까닭 없는 누그러짐을 막는다("compliance comes with a cost … unless history has already paid").
+    #   (위 인용은 그때 문안 — 2026-11-18 C124 뒤 그 절 = "one that cuts against their want meets resistance, a condition, or a
+    #   counter-move of their own, unless the page or their sheet already gives them a reason to give way".)
     # [G2 2026-08-02] 구 문안 "scene energy flat 3 turns; an external stimulus enters naturally."
     #   결함 둘. ①**이중 투입** — anomaly_module L118이 이미 이 플래그로 defer→act 승격,
     #   즉 코드가 외부 이벤트를 넣는 중인데 산문에도 하나 더 지어내라고 시킨다.

@@ -138,6 +138,7 @@ def _check_dialogue_format(response: str, pc_names: list = None, user_input: str
                 #   verbatim`이라고 시키는데, 다듬을수록 접두가 어긋나 사칭으로 잡히고
                 #   **그대로 베낄수록 통과**했다. ★지시가 시키는 걸 검출기가 벌하는 형태
                 #   ([[project-preset-aos]] 08-13과 같은 병, 다른 자리).
+                #   (위 인용은 그때 문안 — 2026-11-18 C124 뒤 RB_PC = `The PC speaks only what the player supplied, lightly polished for flow …`)
                 #   → 08-13에 이미 배포한 **출처 판정**(음절키 겹침, 활용·불규칙 흡수)으로 교체.
                 #   ★단조 안전: 판정 재료가 없으면(입력 무·짧음) 구 접두 규칙으로 폴백.
                 is_echo = False

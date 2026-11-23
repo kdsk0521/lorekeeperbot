@@ -305,6 +305,7 @@ def _build_events_layer(context, bus) -> str:
 
 
 # Universal narrative principles — separated from MC Moves (genre flavor)
+# [2026-11-18 C124 §24] 폴백 문구(Mira roll_outcome 이 없는 턴에만 렌더로)도 장부 낱말(cost)을 걷었다 — 세기 그대로.
 CONSEQUENCE_DIRECTIVES = {
     "critical_success": (
         "the PC achieves more than they intended. "
@@ -315,7 +316,7 @@ CONSEQUENCE_DIRECTIVES = {
     "partial": (
         "the PC's intent is achieved, but one unwanted change follows with it. "
         "What was lost, exposed, or complicated takes concrete shape. "
-        "a partial success carries a cost; the cost-free version doesn't exist. "
+        "a partial success takes something with it; the version that takes nothing doesn't exist. "
         "with NPCs present, their reaction to witnessing it surfaces. "
         # [2026-10-15 C40 B4] 억까 4단계 결
         "The PC's reach falls a little shy of what was hoped."
@@ -326,7 +327,7 @@ CONSEQUENCE_DIRECTIVES = {
         "What has changed shows in the scene. "
         "with NPCs present, their reaction to witnessing it surfaces. "
         # [2026-10-15 C40 C3] 실패 대가 5단계
-        "The PC carries the cost out of the scene and stands somewhere tighter than before."
+        "What follows goes with the PC out of the scene, and the PC stands somewhere tighter than before."
     ),
     "critical_failure": (
         "an irreversible change occurs in this scene. "
@@ -334,7 +335,7 @@ CONSEQUENCE_DIRECTIVES = {
         "The world after this moment differs from the world before. "
         "with NPCs present, their reaction to witnessing it surfaces. "
         # [2026-10-15 C40 C3] 실패 대가 5단계
-        "What it costs the PC stays: a wound, exhaustion, or a loss that outlasts the scene."
+        "What it leaves the PC with stays: a wound, exhaustion, or a loss that outlasts the scene."
     ),
 }
 

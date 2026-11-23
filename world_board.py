@@ -1357,7 +1357,7 @@ what their profile, their knowledge list and their own place in these events giv
 rest stands here so nothing in the post contradicts the world.
 The player character's sheet is the table's file, not the town's: a public post knows them by
 what has been seen of them, a letter by what its writer has lived beside."""
-# [C70] 위 마지막 문장 = 렌더 text_resources "Who knows what"의 "Player-profile data ≠ public knowledge" 자매 문안.
+# [C70] 위 마지막 문장 = 렌더 text_resources "Who knows what"의 "Sheets and profiles are the writer's, not the character's"(C124 앞 "Player-profile data ≠ public knowledge") 자매 문안.
 
 _RECORD_EXCERPTS_HEAD = """## RECORD EXCERPTS (원문 — what was said and done then; the present may differ)
 Lines from the table's session log, oldest first, kept for agreement and not the author's eyes.
