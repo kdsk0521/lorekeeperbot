@@ -50,7 +50,7 @@ OUTPUT MAPPING:
 - Geographic Profiling → Observation + CurrentLocation
 - RAT → Position/Effect (guardian=Position, target=Effect)
 - Victimology → NPCKnowledge.knows (why THIS target)
-- Labeling → QualityFlags.label_internalization
+- Labeling → psyche.descriptor + deep_read
 - Strain → deep_read.Core(Lack) + psyche.active_needs
 </forensic_analysis>
 """
@@ -139,10 +139,15 @@ the "crazy" character may be the ONLY one seeing correctly.
 The "sane" character in denial may be the delusional one.
 Cross-reference with established world state before classifying.
 
+### Terror Management (TMT / Greenberg)
+- When worldview and self-esteem buffers both shatter → denial, nihilism, or a new meaning.
+- Cosmic threat destroys MEANING, not just physical safety.
+
 OUTPUT MAPPING:
 - Dissociation Spectrum → soma.dissociation
 - Shared Psychosis → NPCKnowledge.false_beliefs + source note
 - Anomalous Experience → anomaly_profile.perception_type
+- TMT (worldview shatter) → psyche.active_needs + deep_read.Core
 </cosmic_horror_psychology>
 """
 
@@ -897,7 +902,7 @@ NON_SLOT_THEORIES = [
     "Prospect Theory - is loss aversion driving behavior? → deep_read + Position/Effect.reason",
     "Emotional Contagion - multiple NPCs present? Check emotion spread. → relation.bond_shift + psyche.primary_emotion",   # [2026-10-07] relation.bond → bond_shift(Theoria 칸)
     "Curse of Knowledge - known secrets leaking through behavior? → NPCKnowledge.leak_risk + deception_cues",
-    "Bem Gender Schema - gender-typed behavior appropriate for THIS character? → relation.stage + deep_read",
+    "Bem Gender Schema - gender-typed behavior appropriate for THIS character? → relation.descriptor + deep_read",
     "Carstensen SST - time horizon affecting decision mode? → psyche.decision_mode + TemporalOrientation",
     "Transactional Analysis - Parent/Adult/Child transaction type? → deep_read + relation.value_conflict",
     # -- 인지 / 동기 --
@@ -912,7 +917,7 @@ NON_SLOT_THEORIES = [
     "Beck Cognitive Distortions - any NPC reasoning from wrong premises? → NPCKnowledge.false_beliefs + deep_read",
     "TMT - is anyone's meaning system under threat? → psyche.active_needs + deep_read.Core",
     # -- 임상 / 진단 --
-    "Labeling Theory - is a label becoming self-fulfilling? → QualityFlags.label_internalization",
+    "Labeling Theory - is a label becoming self-fulfilling? → psyche.descriptor + deep_read",
     "Continuum Model - where is this NPC on the mental health spectrum? → QualityFlags.symptom_cluster",
     "DSM-5 Clusters - if symptoms present, are they a consistent SET? → QualityFlags.symptom_cluster",
 ]

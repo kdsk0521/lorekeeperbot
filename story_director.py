@@ -38,15 +38,7 @@ IDLE_INPUT_MARKERS = {
     "...", "…", "ㅇㅇ", "ㅇㅋ", "넹", "음",
 }
 
-# Scene transition mood mapping
-TRANSITION_MOOD: Dict[str, Dict[str, str]] = {
-    # energy → {doom_level_bucket → mood_hint}
-    "idle":       {"low": "contemplative", "mid": "uneasy", "high": "dread"},
-    "stagnant":   {"low": "listless", "mid": "tense", "high": "suffocating"},
-    "rising":     {"low": "hopeful", "mid": "charged", "high": "desperate"},
-    "detonation": {"low": "cathartic", "mid": "overwhelming", "high": "apocalyptic"},
-    "aftershock": {"low": "reflective", "mid": "haunted", "high": "numb"},
-}
+# [2026-11-24 정리] TRANSITION_MOOD 삭제 — SD-A4에서 bus 출력(transition.mood) 제거 후 소비처 0이던 유령 테이블.
 
 
 # =========================================================
@@ -396,19 +388,7 @@ class StoryDirector:
         energy: str, doom_value: int, scene_type: str,
         anomaly_triggered: bool, anomaly_decision: str, pacing: str
     ) -> Dict[str, Any]:
-        """Compute scene transition mood and cut guidance."""
-        # Doom bucket
-        if doom_value < 30:
-            doom_bucket = "low"
-        elif doom_value < 65:
-            doom_bucket = "mid"
-        else:
-            doom_bucket = "high"
-
-        # Mood from table
-        mood_row = TRANSITION_MOOD.get(energy, TRANSITION_MOOD["rising"])
-        mood = mood_row.get(doom_bucket, "neutral")
-
+        """Compute scene transition cut and optional scene_type shift guidance."""
         # Cut type: how to transition between beats
         if pacing == "push":
             cut = "hard_cut"  # Jump to next beat quickly
@@ -423,11 +403,7 @@ class StoryDirector:
         if anomaly_triggered:
             cut = "dramatic_entrance"
 
-        transition = {
-            "mood": mood,
-            "cut": cut,
-            "scene_type": scene_type,
-        }
+        transition: Dict[str, Any] = {"cut": cut}
 
         # Suggest scene type shift if energy/pacing warrant it
         if pacing == "pivot" and scene_type in ("normal", "social"):
@@ -446,60 +422,23 @@ class StoryDirector:
         narrative_chain: dict,
         relevant_npcs: list
     ) -> Dict[str, Any]:
-        """Determine who/what to spotlight this beat."""
-        focus: Dict[str, Any] = {"spotlight": "none", "elements": []}
+        """Determine who to spotlight this beat."""
+        focus: Dict[str, Any] = {"spotlight": "none"}
 
-        # 1. Emotional NPC spotlight
-        # 6.1/6.4 (2026-05-20): _emotion_composite_score helper로 통합 (intensity + spike
-        # + drift + pair_confidence). 결정적 tiebreak를 위해 candidates 리스트 + sort 패턴
-        # 채용 — 이전엔 first-match 루프라 dict insertion order 의존 비결정성이 있었음.
+        # Emotional NPC spotlight (composite score + alphabetical tiebreak)
         candidates = []
         for npc_name, emo in emotion_summary.items():
             if not isinstance(emo, dict):
                 continue
             score = _emotion_composite_score(emo)
             if score > 0.3:
-                candidates.append((score, npc_name, emo))
+                candidates.append((score, npc_name))
 
         if candidates:
-            # 내림차순 composite, 오름차순 name (결정적 tiebreak)
             candidates.sort(key=lambda x: (-x[0], x[1]))
-            best_score, best_npc, best_emo = candidates[0]
+            _, best_npc = candidates[0]
             focus["spotlight"] = best_npc
             focus["reason"] = "emotional_intensity"
-            # pair 스키마 v2: 'dominant' → 'base' (to_bus_dict summary)
-            focus["elements"].append({
-                "type": "npc", "name": best_npc,
-                "emotion": best_emo.get("base", ""),
-                "intensity": best_score,
-            })
-
-        # 2. Active condition elements (environmental focus)
-        for cond in active_conditions[:2]:
-            focus["elements"].append({
-                "type": "condition",
-                "tag": cond.get("tag", ""),
-                "intensity": cond.get("intensity", "Mid"),
-                "location": cond.get("location", ""),
-            })
-
-        # 3. Chain thread element
-        chain_thread = narrative_chain.get("current_thread", "")
-        if chain_thread:
-            focus["elements"].append({
-                "type": "thread",
-                "label": chain_thread,
-                "status": narrative_chain.get("chain_status", "OPEN"),
-            })
-
-        # 4. Relevant NPCs from Theoria (non-overlapping with spotlight)
-        for npc in relevant_npcs[:3]:
-            npc_name = npc if isinstance(npc, str) else npc.get("name", "")
-            if npc_name and npc_name != focus.get("spotlight"):
-                focus["elements"].append({
-                    "type": "npc_mention",
-                    "name": npc_name,
-                })
 
         return focus
 

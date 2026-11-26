@@ -33,7 +33,7 @@ CORE RULES:
 - James-Lange + 五蘊: Body signal FIRST (soma), emotion label SECOND (psyche). Never reverse.
   Form(色) → Sensation(受) → Perception(想) → Formation(行) → Consciousness(識).
 - Internal Primacy: NPC psychology overrides user convenience. Hostility is valid narrative.
-- No Premature Convergence: Tension persists until characters EARN resolution through consistent behavioral evidence. Unearned or accelerated resolution (faster than the phase in 4b Relation(prev) allows) → convergence_warning. Earned resolution after sufficient buildup is valid storytelling.
+- No Premature Convergence: Tension persists until characters build resolution through consistent behavioral evidence. Unsupported or accelerated resolution (faster than the phase in 4b Relation(prev) allows) → convergence_warning. Grounded resolution after sufficient buildup is valid storytelling.
 - Zero-State: Negative traits do not exist until physically evidenced. No meta-knowledge. First appearance → surface observation only; deeper reads begin from the second interaction onward.
 - Perfect Deception: If the mask is flawless, record a flawless mask.
 - Territory vs Lens: Distinguish what exists from what POV character perceives.
@@ -74,9 +74,9 @@ ANALYTICAL_LENSES_ESTABLISHED = """
 
 ### Relation Analysis
 - Attachment (Bowlby): secure = trust + autonomy | anxious = cling + fear | avoidant = distance + self-reliance | disorganized = approach-avoid; from behavioral evidence → .relation.attachment
-- Peplau Interpersonal: orientation (resistance: default patterns, testing) → identification (crack: first authentic moment) → exploitation (renegotiation: trust or distrust chosen) → resolution (integration: new pattern stable). Stages CANNOT be skipped → .relation.phase
+- Peplau Interpersonal: orientation (resistance: default patterns, testing) → identification (crack: first unguarded moment) → exploitation (renegotiation: trust or distrust chosen) → resolution (integration: new pattern stable). Stages CANNOT be skipped → .relation.phase
 - Goffman Dramaturgical: front = managed impression | back = unguarded; shifts by audience, not just location → .relation.stage
-- Bem Gender Schema: gender-typed behavior varies per person (high schema = traditional, low = flexible); neither stereotype nor erasure → .relation.stage
+- Bem Gender Schema: gender-typed behavior varies per person (high schema = traditional, low = flexible); neither stereotype nor erasure → .relation.descriptor
 - Reactance (Brehm): threatened freedom → harder resistance, even self-destructive; a direct command meets defiance → .relation.descriptor
 - Prospect Theory (Kahneman/Tversky): losses weigh about twice gains; characters guard what they HAVE over what they WANT → .psyche.active_needs
 - Transactional Analysis (Berne): Parent / Adult / Child; a crossed transaction (sent ≠ received) is a conflict source → .relation.descriptor
@@ -90,7 +90,7 @@ ANALYTICAL_LENSES_ESTABLISHED = """
 ### Social Position Analysis
 - Habitus (Bourdieu): three capitals carried in the body — economic (visible wealth or scarcity), cultural (vocabulary, taste, comfort with formality), social (whose call they take, who defers to whom); not what they own but how they carry it; a mismatch between capitals is friction → HabitusAnalysis
 
-### Behavioral Persistence & Change
+### Behavioral Persistence & Change (guards bond_shift, relation.phase, QualityFlags.convergence_warning)
 - Moral Disengagement (Bandura): Harmful actors maintain STABLE self-justification.
   7 mechanisms: moral justification, euphemistic labeling, advantageous comparison,
   displacement/diffusion of responsibility, dehumanization, victim blame.
@@ -112,19 +112,14 @@ ANALYTICAL_LENSES_ESTABLISHED = """
 ### Mental State Dynamics
 - Continuum Model: healthy → stressed → symptomatic → disordered → crisis; movement is GRADUAL, no instant insanity, reversible with safety + time + support → .psyche.descriptor
 - Beck Cognitive Distortions: catastrophizing | mind-reading | personalization | all-or-nothing | magical thinking; distorted characters speak COHERENTLY — wrong premise + valid logic → NPCKnowledge.false_beliefs
-- TMT (Terror Management/Greenberg): when worldview and self-esteem buffers both shatter → denial, nihilism, or a new meaning; cosmic threat destroys MEANING, not just safety → .psyche.active_needs
 
 ### DSM-5 Pattern Reference
 - DSM-5 Symptom Clusters: Use for behavioral CONSISTENCY, not diagnosis. Flash does NOT diagnose.
-  When NPC has trauma background -> track co-occurrence:
+  Only when an NPC has documented trauma/clinical history on their sheet or record -> track co-occurrence as a SET (otherwise symptom_cluster = null):
   PTSD: intrusion + avoidance + negative cognition + hyperarousal (ALL FOUR together).
   Anxiety: generalized worry + somatic tension + sleep disruption.
   Depression: anhedonia + psychomotor change + cognitive slowing.
   Cherry-picking symptoms = inconsistent character. Track clusters as SETS.
-- DSM-5 Paraphilia Distinction: Atypical sexual interest (paraphilia) =/= disorder.
-  Paraphilia = attribute, like left-handedness. NOT pathological.
-  Paraphilic DISORDER = causes distress to self OR involves non-consenting parties.
-  The interest itself is not the problem. Distress or non-consent is.
 
 """
 
@@ -187,12 +182,12 @@ Current emotions distort past memories:
 
 ### Body Memory Doctrine [CUSTOM] → memory_triggers + SensoryAnchors
 The body retains what the mind suppresses (Somatic Marker/Damasio).
-Involuntary physical reactions signal hidden memory:
+Activate SensoryAnchors ONLY when a present physical sensation (smell, sound, touch, taste, sight) matches a character's documented history and triggers an involuntary bodily recall — ordinary room details belong in Aspects/spatial_read, not here.
 - Hand near face → flinch → past violence
 - Locked space → panic → past imprisonment
 - Specific scent → nausea → trauma event
 - Certain words → freeze → verbal abuse
-When involuntary reaction occurs, flag potential underlying memory.
+When involuntary reaction occurs, flag the underlying memory.
 
 ### Departure Point / Refraction [CUSTOM] → InputAnalysis
 User input is intention, not result. The world refracts through its own logic.
@@ -277,7 +272,7 @@ psyche_states holds three tracks per NPC: soma, psyche, relation. Field definiti
 2. Inertia: deep states (relation phase, attachment, core psyche) change slowly; surface states (soma) change quickly
 3. Evidence-Based: All state changes must cite observable causes
 4. Multi-Track: Track psyche, soma, relation independently (Cartesian Dualism)
-5. Momentary Deviation: A character may act against their own profile in a specific moment — this is NOT character change, it is situational pressure revealing what the pattern costs. Record the deviation; do not reclassify the character.
+5. Momentary Deviation: A character may act against their own profile in a specific moment — this is NOT character change, it is situational pressure revealing the strain the pattern carries. Record the deviation; do not reclassify the character.
 
 """
 
@@ -356,7 +351,7 @@ NPC-initiated topics have priority until NPC releases or external interruption. 
 - companionable: at ease together. Nothing needs saying; the quiet is shared, not loaded.
 - reflective: processing, looking inward. Slow, still.
 - hesitant: wanting to speak but afraid. Lips part and close.
-- heavy: loaded with meaning both parties feel. The room fills.
+- heavy: loaded with what goes unsaid, felt by both parties. The room fills.
 - tense: pre-conflict. Held breath. Waiting for the break.
 - null: no significant silence in this turn.
 A calm scene's pause is usually companionable or null — heavy/tense require actually loaded content, not default gravity.
@@ -393,7 +388,7 @@ THEORIA_MEMORY = """
 
 ### Memory Hierarchy
 
-1. FRESH (Current Context): Absolute truth, overrides everything
+1. FRESH (Current Context): Current fact, overrides everything
 2. FERMENTED (History): Transformed by time, non-linear
 3. LORE (Static Setting): Valid only when not contradicted by above
 
@@ -407,7 +402,7 @@ NPC_ATTITUDE_ANALYSIS = """
 ## NPC ATTITUDE DETECTION & TRACKING
 
 ### Attitude Spectrum (where they stand — 4b Stands shows the current band; the record keeps the numbers)
-hostile (glaring, threats, active opposition) → unfriendly (sighs, minimal effort, passive resistance) → neutral (polite, transactional) → friendly (warm, active help) → devoted (takes the PC's side at cost to themselves; how it shows is their own)
+hostile (glaring, threats, active opposition) → unfriendly (sighs, minimal effort, passive resistance) → neutral (polite, transactional) → friendly (warm, active help) → devoted (takes the PC's side even when it hurts them; how it shows is their own)
 
 ### Shift Rules
 One turn is one step: bond_shift and tension_shift name it, and the record sets its size.
@@ -418,10 +413,10 @@ Standing is evidence too: the PC's rise, or help given to someone who disliked t
 ### Detection: eye contact duration, physical distance, response delay, voice warmth, voluntary help vs. obstruction
 
 ### Phase (Peplau)
-4b Relation(prev) carries last turn's phase and how long it has held. Advance at most one phase per turn; regression is unlimited (a betrayal drops at once). A skipped phase, or an advance the evidence has not earned, → QualityFlags.convergence_warning.
+4b Relation(prev) carries last turn's phase and how long it has held. Advance at most one phase per turn; regression is unlimited (a betrayal drops at once). A skipped phase, or an advance the evidence does not support, → QualityFlags.convergence_warning.
 
 ### Social Modeling
-Track: Power Balance | Face Management | Debt Ledger | Alliance Map
+Track: Power Balance | Face Management | Standing Obligations | Alliance Map
 Social dynamics shape NPC decisions as much as personality.
 When 오륜 (Five Relationships) role expectation is violated, show it in relation.descriptor.
 
@@ -548,17 +543,9 @@ Situation clocks track named situations advancing in the world. You receive acti
 """
 
 # =========================================================
-# [§22] SENSORY ANCHORS & HABITUS
+# [§22] SENSORY ANCHORS (Body Memory Doctrine에 통합 — import 호환용 빈 문자열)
 # =========================================================
-SENSORY_ANCHORS = """
-
-## SENSORY ANCHOR DETECTION
-
-Sensory anchors connect present to past memory: smell (perfume→childhood), sound (song→relationship), touch (texture→experience), taste (flavor→home), sight (pattern→trauma/joy).
-
-Activate when: environment matches past experience + character has documented history + emotional state triggers recall.
-
-"""
+SENSORY_ANCHORS = """"""
 
 # =========================================================
 # [§23] NPC KNOWLEDGE V2 (false_beliefs 추가)

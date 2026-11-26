@@ -1363,7 +1363,7 @@ _RECORD_EXCERPTS_HEAD = """## RECORD EXCERPTS (원문 — what was said and done
 Lines from the table's session log, oldest first, kept for agreement and not the author's eyes.
 They fix names, places and what happened; the post speaks in its author's words."""
 
-_REF_SLOT_ORDER = (6, 7, 9, 11, 23, 31)
+_REF_SLOT_ORDER = (6, 7, 9, 15, 23, 31)
 _REF_TRIM_ORDER = (9, 7, 6)          # 상한을 넘으면 이 순서로 뒤를 깎는다(로어는 상한 밖)
 _RAW_ROLE = {"user": "PC 행동", "model": "서술", "Model": "서술"}   # [C49 R3] 라이브 산문 행 역할은 "Model"
 _KR_JOSA_TAIL = "이가은는을를의에도로와과"

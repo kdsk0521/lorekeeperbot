@@ -1321,8 +1321,6 @@ class WaterfallPipeline:
                 )
             if emo_parts:
                 parts.append(f"  Emotion: {', '.join(emo_parts)}")
-        else:
-            parts.append("  Emotion: inactive")
 
             # [2026-08-03] Scene register / silence_type — **modifier 쏠림 때만** 발화.
             #   _derive_relational의 Tier 6(register)·Tier 7(silence_type)은 scene_ctx 소스라
@@ -1344,5 +1342,7 @@ class WaterfallPipeline:
                     )
             except Exception:
                 pass
+        else:
+            parts.append("  Emotion: inactive")
 
         logger.info("\n".join(parts))

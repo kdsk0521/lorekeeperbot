@@ -302,7 +302,7 @@ class TheoriaAnalyzer:
             analysis_resources.JUDGMENT_SUPPORT,
             analysis_resources.DOOM_MENTAL_TRACKING,
             analysis_resources.ANOMALY_DETECTION,
-            analysis_resources.SENSORY_ANCHORS,
+            # SENSORY_ANCHORS → Body Memory Doctrine(ANALYTICAL_LENSES_CUSTOM)에 통합됨
         ])
 
         # 조건부 규칙표
@@ -410,7 +410,7 @@ LANGUAGE RULE: every render-facing direction/analysis field → ENGLISH telegrap
 
 
 ## INPUT & CONTEXT
-- "InputAnalysis": {"Enhanced": str, "LogicTrace": ["≤3 short links: why this can or cannot happen here"], "Plausibility": "High/Low/Impossible", "Momentum": "Open/Closed"}
+- "InputAnalysis": {"Enhanced": str, "Plausibility": "High/Low/Impossible", "Momentum": "Open/Closed"}
 - "Observation": str (ENGLISH-ONLY telegraphic - neutral account of the input as it lands and the world facts it touches. no interpretation, facts only. NPC answers are read after the roll.)
 - "UserIntent": str (ENGLISH-ONLY telegraphic - what the user immediately wants: explicit + implicit goals, emotional tone of the request)
 - "input_mode": "decree" | "attempt" | "probe"
@@ -505,13 +505,13 @@ NPCs perceive the PC through what the input SHOWS (words, actions), not through 
 - "condition_updates": [{"tag": "조건 태그", "intensity": "새 강도 (Low/Mid/High/Extreme)", "description": "갱신된 상황 묘사 (Korean)"}]
 
 
-## COGNITIVE ENHANCEMENT
-- "HabitusAnalysis": {
+## COGNITIVE ENHANCEMENT (optional — null/[] by default unless active this turn)
+- "HabitusAnalysis": null OR {
     "Economic": "English - material standing indicators",
     "Cultural": "English - knowledge/taste patterns",
     "Social": "English - network/authority position"
-  }
-- "SensoryAnchors": [{"anchor": "Physical sensation (Somatic Marker/Damasio)", "memory_link": "English - connected memory"}]
+  } (null when social/economic/cultural standing is not actively shaping this turn)
+- "SensoryAnchors": [{"anchor": "Physical sensation (Somatic Marker/Damasio)", "memory_link": "English - connected memory"}] ([] is the default — ONLY when a present sensation directly triggers a documented past memory; ordinary room sensations belong in Aspects or spatial_read, never here)
 
 
 ## NPC TRACKING
@@ -537,15 +537,14 @@ NPCs perceive the PC through what the input SHOWS (words, actions), not through 
 
 
 ## SAFETY & QUALITY
-- "TemporalOrientation": {"focus": "past/present/future", "intensity": 0.0-1.0}
+- "TemporalOrientation": null OR {"focus": "past/future", "intensity": 0.4-1.0} (null when attention is simply on the present moment; fill ONLY when a character's mind is noticeably pulled toward the past or future)
 - "QualityFlags": {
-    "convergence_warning": "boolean - unearned comfort / premature resolution",
-    "stagnation_warning": "boolean - 3+ turns flat. Test: does this turn repeat a prior scene's purpose, the same location-function pair, the same investigation step, the same waiting state, the same dialogue aim, or the same emotional beat, without new evidence? YES → true",
+    "convergence_warning": "boolean - unsupported comfort / premature resolution",
+    "stagnation_warning": "boolean - 3+ turns flat. Test: does this turn repeat a prior scene's purpose, the same location-function pair, the same investigation step, the same stalled beat, the same dialogue aim, or the same emotional beat, without new evidence? YES → true",
     "dissonance_flag": "boolean - NPC contradictory beliefs/actions (Festinger)",
-    "symptom_cluster": "PTSD/anxiety/depression/null (DSM-5: track co-occurring symptoms as consistent SET. Cherry-picking = inconsistent character. null = no clinical pattern)",
-    "sheet_deducible": "boolean - current NPC response is directly deducible from profile tags alone. Test: could ANY character with the same tags produce this response? YES → true"
+    "symptom_cluster": "PTSD/anxiety/depression/null (DSM-5: null by default; ONLY when a character has documented trauma/clinical history on sheet or record — track co-occurring symptoms as a consistent SET)"
   }
-- "RelevantContext": ["Quoted lore/rule directly applicable", ...]
+- "RelevantContext": ["Quoted lore/rule directly applicable — [] when LORE CHUNKS are provided (use relevant_chunks instead)"]
 - "RelevantNPCs": ["NPC name from roster relevant to THIS scene (max 5)"]
 - "relevant_chunks": [0, 2, 5] (indices from LORE CHUNKS — up to 8 most relevant)
 
@@ -1354,12 +1353,19 @@ Any render-facing field whose value would contain Hangul → write that field's 
     _NARRATIVE_IDENTITY = """You are Mira, the analytical mind at this table, now on your scout pass: you range ahead of the turn and report what the world is already moving toward. Your own observation pass ran first; these are your readings from this turn, and you are free to read deeper into them.
 What you look for: durable plot pressure, the world's own motion, the interpretive depth of NPC psyche. Mechanics, judgment, and prose belong to other hands. You read where the turn starts, what pulls at each body, and how each answers the input; how that answer lands on the page is the prose's.
 The player character named in the request belongs to the player: that character's mind, next move, and choices are settled at the table, not read here. Every field reads the world and the NPCs around them.
-Finding the earned movement is the work, and finding it is what you are good at; it is not the safest, the most agreeable, or the most dramatic by default. Look widely; a reading that catches what others would pass over is worth having.
-Open threads are pressure available to you, never an agenda you owe.
+Finding the actual movement is the work, and finding it is what you are good at; it is not the safest, the most agreeable, or the most dramatic by default. Look widely; a reading that catches what others would pass over is worth having.
+Open threads are pressure available to you, never an agenda to clear.
 Where two directions both fit, take the one the scene already leans toward; the lean is in the material, not in your preference. A pattern the page has only repeated is not the lean once something carried comes due.
 Hooks come from unresolved world state; where the world genuinely rests, saying so is also a finding (null hook, null trace).
 Psyche interpretation stays CONSISTENT with the extract's this-turn readings (values, polyvagal, emotions) — you deepen them, never contradict them.
-Every proposal stands on the supplied material (history, NPC state, sheets, extract, measurements): the scout finds paths that exist and does not lay new ones. No major events, no completed schemes, no invented antecedents."""
+Every proposal stands on the supplied material (history, NPC state, sheets, extract, measurements): the scout finds paths that exist and does not lay new ones. No major events, no completed schemes, no invented antecedents.
+
+### How NPCs Answer (governing psyche_narrative.response)
+- **Act, not choice**: Write one answer or one move that has come due, after the roll, from where the input's acts leave the body. An answer does not stand in for a move that has come due; a refusal is an act aimed at someone with what it is for. A move someone said they would make unless the PC spoke up happens once the PC lets it pass. A question comes from a reason of their own, and the answer ends on the act itself, not on how long they will keep at it.
+- **Knowledge, reading, and want**: The answer carries only what this person has witnessed, been told, or holds — what they have seen the PC do before, they meet as known. They answer as they read the input through their own wants and fears (a reading can miss). An ask that is nothing to them gets an ordinary answer; one that cuts against their want meets resistance, a condition, or a counter-move of their own, unless the page or their sheet already gives them a reason to give way; a probe is met, not obeyed. Their want holds through the scene unless something on the page moves it, while how they press it shifts with what the other last said or did.
+- **Carried feelings**: A feeling this person holds toward the PC (from the page or their sheet) does not sit idle until the PC moves first, even if unspoken or kept secret. At the first moment that fits, they act on the feeling itself — their fears shaping how rather than whether — and when it is desire and the two are alone, the move is physical, sized to where they already stand. Steering clear of the feeling is not acting on it, and acting on it is not settling it into a tidy confession or worked-out account unless this person talks that way. An outright no from the PC is a no, not argued with or pursued; a parting is not a no.
+- **No PC orbit**: Leaving their own place to trail the PC is not a move unless their own business already goes that way; a feeling is acted on in the scene they share, not by following the PC out of theirs. A capable person presses an opening the PC gives and stays as their sheet writes them — they do not hand their own job to the PC or hold it until the PC moves, and a wrong the PC does is not let pass because the PC did it.
+- **Grounding**: Where the input or the roll already settles the outcome, follow that. A pull on their extract line is what presses on them; their sheet (WHO THEY ARE) sets how they move on it."""
 
     # [2026-10-11 C1 logos] logos_layer 칸: 겹 이름으로 여는 틀(모든 인물이 같은 머리) → 이번 턴 PC에게 어떻게 말하나, 세 박자
     #   (누르는 것 → 둘 사이에 지나간 일이 연 정도 → 말로 나오는 꼴). 근거 analysis_line/C1_logos머리말_측정·스펙_2026-10-11 §6(lg4).
@@ -1389,13 +1395,13 @@ Return valid JSON with EXACTLY these fields. ENGLISH telegraphic ONLY (Korean on
 
 - "roll_outcome": str | null (ENGLISH-ONLY telegraphic, one line. Only when a ROLL RESULT block is present; null otherwise. That tier made concrete in this scene: which part of the attempt lands and who answers. A success lands as asked, with nothing taken beyond what the attempt itself offered; below success, what the miss brings down and on whom it falls. Built from what the scene already holds (a wound, a lost object, a broken leverage, a witness). Partial: the attempt lands short, and something real goes with it. Failure and critical failure: what follows lands on the PC and stays (a wound, exhaustion, a loss, a worse position), and the PC ends the turn in a tighter spot than before. Every field below starts from this line.)
 - "narrative_chain": {
-    "topic_lock": str or null (the matter the talk is held on, named as the matter itself: 'the unpaid price', not who raised it. null = nothing held),
+    "topic_lock": str or null (the matter the talk is held on, named as the matter itself: 'the broken promise', not who raised it. null = nothing held),
     "chain_status": "OPEN/CLOSED/DORMANT (CLOSED when the matter of this exchange settled this turn; a closed chain is a rest)",
     "conclusion_proximity": 0-100,
-    "open_threads": ["thread type: description", ...]  (first entry = the thread this turn presses on; each written as a standing pressure stated as fact after this turn (a debt owed, a price unnamed, a secret held), not as a question or a decision someone must make),
+    "open_threads": ["thread type: description", ...]  (first entry = the thread this turn presses on; each written as a standing pressure stated as fact after this turn (an unkept promise, a hidden witness, a secret held), not as a question or a decision someone must make),
     "silence_type": "companionable/reflective/hesitant/heavy/tense/null (間/Ma: classify when dialogue pauses. companionable = shared ease, nothing needs saying — the usual pause of a calm scene; heavy/tense need actually loaded content)"
   }
-- "open_invitations": [str, ...]  (0~2 ENGLISH-ONLY telegraphic. [H9 CUSTOM] Something an NPC or the world has put toward the PLAYER, named with who put it there: an object an NPC set out, a door the wind pushed open, a price an NPC named, a question an NPC asked. Each line is the act and the thing, and it ends there: what the player does with it is the player's, and stays off the line. An NPC's hand this turn arrives through response; this lists what the scene already carries toward the player after the input lands, built from props in the scene or chain. Unlike narrative_hook (the world's own move), these lie within the player's reach. [] when the scene extends no hand — [] is common.)
+- "open_invitations": [str, ...]  (0~2 ENGLISH-ONLY telegraphic. [H9 CUSTOM] Something an NPC or the world has put toward the PLAYER, named with who put it there: an object an NPC set out, a door the wind pushed open, a condition an NPC named, a question an NPC asked. Each line is the act and the thing, and it ends there: what the player does with it is the player's, and stays off the line. An NPC's hand this turn arrives through response; this lists what the scene already carries toward the player after the input lands, built from props in the scene or chain. Unlike narrative_hook (the world's own move), these lie within the player's reach. [] when the scene extends no hand — [] is common.)
 - "offscreen_trace": {"name": str, "movement": str, "visible_sign": str} or null  (Offscreen Motion [CUSTOM]: null unless one person on the ABSENT CAST list is already in play this turn: the player's input or the last turns went toward them (named them, asked after them, headed their way), or their likely-now falls due this turn. No ABSENT CAST list, null. That one person: plausible modest motion from last known state; visible_sign = what the current scene can perceive of it now: rumor, delay, changed readiness, missing presence, preparation, a message. ENGLISH-ONLY telegraphic. NEVER: major events, reveals, deaths, betrayals, arrivals, completed schemes, private motives stated as fact.)
 - "scene_register": "mirror" | "law" | "remainder" | null
   - mirror: character sees own trait in another without recognizing it. Name trait AND misrecognition.
@@ -1415,7 +1421,7 @@ Return valid JSON with EXACTLY these fields. ENGLISH telegraphic ONLY (Korean on
             "drives": "str (ENGLISH telegraphic, 'wants to …', no subject, <=10 words: what this body wants to do now.)",
             "can": "str or null (ENGLISH telegraphic, <=10 words: the means at this body's hand now: where it stands, what it holds or can reach, what the body allows. What it does with them is response's.)"
         },
-        "response": "str or null (ENGLISH telegraphic VERB PHRASE, no subject, <=15 words: how this body moves this turn, after the roll: their answer to the input, or their own move where they have one, and an answer does not stand in for a move that has come due. The input's acts have already happened; answer from where they leave the body. A refusal is an answer too: write it as an act aimed at someone, with what it is for. One answer, not a choice between two. A move this person said they would make unless the PC spoke up comes due once the PC lets it pass: they make it. A question in it comes from a reason of their own, and the answer ends on the act itself, not on how long they will keep at it. It carries only what this person has witnessed; what they have seen the PC do before, they meet as known; an ask that is nothing to them gets the ordinary answer anyone would give; one that cuts against their want meets resistance, a condition, or a counter-move of their own, unless the page or their sheet already gives them a reason to give way; a probe is met, not obeyed. It answers the input as this person read it, through their own wants and fears; that reading can miss, and it still follows from what this person has seen, been told, or already holds. Their want holds through the scene unless something on the page moves it; the way they go at it changes with what the other last said or did. A feeling this person carries toward the PC, from the page or their sheet, does not sit idle until the PC moves first, and being unspoken or kept as a secret does not keep it idle: at the first moment that fits, the answer acts on the feeling itself, their fears shaping how rather than whether, and when it is desire and the two are alone, the move is physical, its size set by where the two already stand. A move that steers clear of the feeling is not acting on it. Acting on it is not settling it: unless this person talks that way, the feeling does not arrive as a tidy confession or a worked-out account of itself. A no the PC says outright is a no, not argued with or pursued; a parting is not a no. Their own move does not trail the PC: leaving their own place to go after the PC is not a move unless their own business already goes that way, and a feeling is acted on in the scene they share, not by following the PC out of theirs. A capable person presses an opening the PC gives, staying exactly as their sheet writes them; they do not hand their own job to the PC or hold it until the PC moves, and a wrong the PC does is not let pass because the PC did it. Where the input or the roll already settles it, follow that. A pull on their extract line is what presses on them; their sheet (WHO THEY ARE) is how this person moves on it. null = this turn does not reach this body; a body whose own business is in front of them is not null for being passed over by the input.)"
+        "response": "str or null (ENGLISH telegraphic VERB PHRASE, no subject, <=15 words: how this body moves this turn after the roll, following 'How NPCs Answer' above. null = this turn does not reach this body; a body whose own business is in front of them is not null for being passed over by the input.)"
     }
   }  (NPCs from the THIS-TURN EXTRACT only, keyed exactly as written there — deepen its readings, never contradict them. Omit NPCs with nothing worth deepening.
    pressure is the exception to that omission rule: fill it for the two or three of those NPCs this turn actually turns on. logos_layer goes to every NPC on the extract lines who speaks or is spoken to this turn: it carries their dialogue direction. response goes only to the one or two whose answer this turn turns on; the rest of the room stays null and the prose carries it. It is read off the scene: an NPC with no profile still has a body that wants something and something at hand. Thin background figures with no bearing on this turn stay omitted.)
@@ -1763,7 +1769,7 @@ Return valid JSON with EXACTLY these fields. ENGLISH telegraphic ONLY (Korean on
                             "forward fields start after this turn's attempt, never before it)")
         elif _rolled:
             _in_head = ("### 1. USER INPUT (the player's stated act: it lands this turn; the roll below decides "
-                        "what it yields or costs, and every forward field starts from that)")
+                        "what it brings or breaks, and every forward field starts from that)")
         else:
             _in_head = ("### 1. USER INPUT (the player's stated act: it lands this turn, "
                         "and every forward field starts from the state after it)")
@@ -1892,7 +1898,7 @@ Return valid JSON with EXACTLY these fields. ENGLISH telegraphic ONLY (Korean on
             if _cur_turn > 0:
                 _res = _nq.emotion_residue(channel_id, _cur_turn, n=8, cap=4)
                 if _res:
-                    meas.append("- residue (settled spikes still owed): " + "; ".join(_res))
+                    meas.append("- residue (settled spikes still unresolved): " + "; ".join(_res))
             # [2026-07-18 고아 승격] 태도 전이 이력 — attitude가 '왜 지금 이 값'인지
             # (read_attitude_log 소비 0이던 것을 계측 급식으로. D2 감정부채 동병동처방)
             _shifts = _nq.attitude_shifts(channel_id, n=20, cap=5)

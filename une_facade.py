@@ -75,16 +75,16 @@ def _mc_move(position: str, result: str) -> str:
     matrix = {
         ("desperate", "critical_failure"): "Catastrophic - something irreversible happens.",
         ("desperate", "failure"): "the threat becomes real - irreversible consequences.",
-        ("desperate", "partial"): "Heavy price - gain what was sought but lose something.",
+        ("desperate", "partial"): "Heavy blow - gain what was sought but lose something.",
         ("desperate", "success"): "Turnaround - the direst moment gives way.",
         ("desperate", "critical_success"): "Full reversal - the worst position turns over.",
         ("risky", "critical_failure"): "Worst case unfolds - danger becomes reality.",
         ("risky", "failure"): "the danger escalates - a new one reveals itself.",
-        ("risky", "partial"): "Success with cost - complications follow.",
+        ("risky", "partial"): "Mixed landing - complications follow.",
         ("risky", "success"): "Danger cleared - competent execution.",
-        ("risky", "critical_success"): "Beyond the odds - more lands than was risked.",
+        ("risky", "critical_success"): "Beyond the odds - more lands than was aimed for.",
         ("controlled", "critical_failure"): "Unexpected reversal - safety shatters.",
-        ("controlled", "failure"): "Minor cost - a small setback.",
+        ("controlled", "failure"): "Minor slip - a small setback.",
         ("controlled", "partial"): "Minor friction - less smooth than expected.",
         ("controlled", "success"): "Clean - smooth and effortless.",
         ("controlled", "critical_success"): "Beyond the aim - more than was sought.",
@@ -541,7 +541,7 @@ def _build_atmosphere_layer(context, bus) -> str:
     if doom_val < 20:
         parts.append("the existing tension stays unresolved; this turn plants seeds, not payoffs.")
     elif doom_val >= 80:
-        parts.append("resolution comes only through PC action; the way out is earned, not handed over.")
+        parts.append("resolution comes only through PC action; the way out is made by what they do, not handed over.")
 
     # Distant conditions → natural language (camera NOT there)
     _st_atm = {}

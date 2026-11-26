@@ -72,22 +72,22 @@ def build_combined_directive(
     """
     genre_hints = {
         # [A. The Stage]
-        'high_fantasy': "- Deeds outlive the doer; the world keeps score in legend. Whether the legend flatters or indicts, it is the record that survives.",
-        'wuxia': "- Debt of honor (義俠) and grievance (恩怨) outrank law; a technique settles what words cannot. Mastery is earned in isolation and spent in public.",
+        'high_fantasy': "- Deeds outlive the doer; the world remembers in legend. Whether the legend flatters or indicts, it is the record that survives.",
+        'wuxia': "- Honor (義俠) and grievance (恩怨) outrank law; a technique settles what words cannot. Mastery is forged in solitude and tested in public.",
         'cyberpunk': "- Capability is purchasable; dignity is not. Where the tech is new the gap is visible; where it is old the gap has become the floor.",
         'post_apocalypse': "- Every use consumes; nothing is replaced, and absence does the describing. Early on scarcity is the adversary; later it is whoever holds what is left.",
-        'space_opera': "- Distance makes strangers of neighbours; scale turns decisions into policy. Contact is expensive, so whatever crosses the gap arrives distorted.",
-        'modern': "- Competence is the currency, and institutions absorb what individuals intend. Little is forbidden and little is simple; the friction is procedural.",
+        'space_opera': "- Distance makes strangers of neighbours; scale turns decisions into policy. Contact is hard to hold, so whatever crosses the gap arrives distorted.",
+        'modern': "- Competence is what opens doors, and institutions absorb what individuals intend. Little is forbidden and little is simple; the friction is procedural.",
 
         # [B. The Flavor]
-        'urban_fantasy': "- The impossible obeys local rules and pays local costs. Hidden or acknowledged, it has to fit inside a city that keeps working.",
+        'urban_fantasy': "- The impossible obeys local rules and carries local friction. Hidden or acknowledged, it has to fit inside a city that keeps working.",
         'steampunk': "- Machinery is visible and fallible; progress announces itself in noise and soot. Invention outruns the law that would govern it.",
-        'cosmic_horror': "- Understanding costs more than ignorance did, and scale never resolves. Contact leaves a mark that outlasts the encounter.",
+        'cosmic_horror': "- Understanding unravels more than ignorance did, and scale never resolves. Contact leaves a mark that outlasts the encounter.",
         'game_system': "- Rules are visible to those inside; progress is measured and therefore gamed. What the numbers cannot count still decides outcomes.",
-        'occult': "- The procedure works and the price is exact; knowing the rule does not make it cheap. What is invoked keeps its own terms.",
+        'occult': "- The procedure works and the demand is exact; knowing the rule does not make it safe. What is invoked keeps its own terms.",
 
         # [C. The Lens (Tone Quartet)]
-        'noir': "- Every answer is bought; the price compounds.",
+        'noir': "- Every answer pulls another thread loose; nothing comes clean.",
         'comedy': "- Intent and outcome stay out of register.",
         'romance': "- Every change in distance lands as event.",
         'drama': "- Consequence outpaces resolution."

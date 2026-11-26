@@ -132,7 +132,7 @@ def translate_input_brief(
 
     _plaus = _s(ia.get("Plausibility")).lower()
     if _plaus.startswith("imposs"):
-        lines.append("The attempt overreaches what this world allows; it fails, or a price follows")
+        lines.append("The attempt overreaches what this world allows; it fails, or consequence follows")
     elif _plaus.startswith("low"):
         lines.append("The attempt strains plausibility; it can land, but not cleanly")
 
@@ -664,7 +664,7 @@ def position_word(value: float) -> str:
 
 _POS_FRICTION = {
     "dire": "the barrier is real; world-logic governs, not narrative convenience.",
-    "adverse": "this situation carries a cost; the cost stays honest.",
+    "adverse": "this position carries real friction; what gives way stays honest.",
 }
 
 
@@ -709,7 +709,7 @@ _ENERGY_TONE = {
     "stagnant":      "world at rest → sensory density (density of what the moment holds now, not of material already spent)",
     "aftershock":    "debris settling → residue only, no verdict",
     "exploration":   "threads open → ground in body, evidence",
-    "establishment": "personality drives → comfort earned, no echo",
+    "establishment": "personality drives → real ease, no echo",
     "rupture":       "contradictions coexist → no immunity",
 }
 
@@ -1124,7 +1124,7 @@ _FLAG_DIRECTIVES = {
     #   교체: 반복 채널 6종을 이름 붙여 무엇이 replay인지 알려 주고, 처방은 삭제도 외부 투입도
     #   아닌 **최소 결과 보존**(긍정형) — 이미 벌어진 것 중 지금을 제약하는 것만 남기고 거기서 간다.
     "stagnation_warning": "the turn repeats something already spent (a scene purpose, a "
-                          "place-function pair, an investigation step, a waiting state, a "
+                          "place-function pair, an investigation step, a stalled beat, a "
                           "dialogue aim, an emotional beat); of what already happened, keep "
                           "only the least that still constrains now, and let the turn move "
                           "from that constraint.",
@@ -1146,7 +1146,6 @@ _FLAG_DIRECTIVES = {
                           "none, and the sense that still lands is the one a body in it is having right "
                           "now. A room detail returns when something in it actually changed, not to keep "
                           "the channel fed.",
-    "sheet_deducible": "vending-machine read: the reaction is a literal translation of sheet tags; the specific one belongs to this character, this moment.",
 }
 
 _SYMPTOM_TEMPLATE = "NPC shows {cluster} symptoms; they hold as one consistent set."
@@ -1471,8 +1470,8 @@ def translate_drive_pressure(npc_name: str, stage: str, axis: str = "") -> str:
     if _s in ("", "none", "faint"):
         return ""
     _line = {
-        "disrupted": "attention keeps returning to something unfinished; it costs them a beat "
-                     "each time and they cover the cost",
+        "disrupted": "attention keeps returning to something unfinished; it pulls a beat off "
+                     "their rhythm each time and they cover the slip",
         "driven":    "an unfinished pull now bends what they choose; goals reroute around it "
                      "and the reroute is visible in what they do, not in what they say",
         "impulse":   "the pull moves first and deliberation catches up after; the reach, the step, "
@@ -1804,7 +1803,7 @@ _PROXIMITY_HINTS = [
     #   seeded only where … pull it forward"와 부딪치는 조건 없는 허가(C16). 20 미만처럼 빈 값.
     (45, ""),
     (70, "tension is climbing; the existing threads tighten rather than new ones opening."),
-    (90, "the climax is near; every action carries weight."),
+    (90, "the peak is near; every action carries weight."),
     (100, "the narrative is at its peak; every action produces a consequence."),
 ]
 
@@ -2316,7 +2315,7 @@ def translate_flashback(dai_flashback_eval: Optional[Dict[str, Any]] = None,
     if plaus == "stretch":
         plaus_hint = " possible but unexpected: the surprise of it carries."
     elif plaus == "impossible":
-        plaus_hint = " an overreaching claim: it fails, or a price follows."
+        plaus_hint = " an overreaching claim: it fails, or consequence follows."
     # [2026-08-11 로드아웃 삭제] flashback_type 분기 제거 — 두 값 중 하나가 로드아웃(장비 소환)이었고,
     # 그쪽이 폐기돼 남은 값은 소급 선언뿐. 스키마에서도 필드를 뺐다.
     return (f"\nA memory opens on \"{decl}\": retroactive declaration, carrying {tier} weight."
@@ -2356,7 +2355,7 @@ _PERCEPTION_HINTS = {
     "veridical": "it actually happened: depicted clearly",
     "illusory": "the senses are distorted: confusion and mismatch run through it",
     "hallucinatory": "perception with no stimulus: vivid, yet others don't react to it",
-    "delusional": "a conviction-laden misreading: to the one holding it, absolute truth",
+    "delusional": "a conviction-laden misreading: to the one holding it, unquestioned fact",
 }
 
 
@@ -2516,9 +2515,9 @@ def translate_arc_foreground(arc: Optional[Dict[str, Any]] = None) -> str:
         )
 
     if mode == "crucial":
-        parts.append("pacing: a careful build-up. Iceberg: a truth only the author knows presses up against the surface.")
+        parts.append("pacing: a careful build-up. Iceberg: a hidden fact only the author knows presses up against the surface.")
     else:
-        parts.append("pacing: an ordinary grain. The vivid detail of daily life comes first; intrigue and twists arrive only when earned.")
+        parts.append("pacing: an ordinary grain. The vivid detail of daily life comes first; intrigue and twists arrive only from causes already on the page.")
 
     sens = a.get("sensory_foreshadowing") or []
     if sens:

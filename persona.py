@@ -645,58 +645,34 @@ async def generate_response_with_retry(
     else:
         prefill = getattr(text_resources, 'NARRATIVE_PREFILL', '')
 
+    # [2026-11-24 정리] C91·C97·C111 실측 문안 원형 보존, 1,480자 3중 중첩 괄호 벽돌만 4줄로 호흡 분리.
     hidden_reminder = (
-        "\n\n(System Reminder: Dice logs and system readouts stay off the page. "
-        # [2026-09-29 반죽] "The world continues asynchronously." 삭제 — RB_WORLD 머리줄·Initialization과 삼중.
-        # [2026-10-01 1차] 구 숫자 띠의 이력 주석(07-14 게이트 파생 · 08-28 ⓐⓑ·압축·840자 수리)은 띠와 함께 퇴역 → 백업본 참조.
-        # [2026-10-01 1차] 띠 교체(band2, 숫자 0) — 컵케익식(레티어스 "컵케익식으로 하고 1000자 상한은 풀자").
-        #   구 띠: {_para_lo}-{_para_hi} full paragraphs + ≈{_vol_words}+ English-words volume + 양끝 출구 + widening +
-        #   천장 ≈{max_chars//4}. 문단 수·단어 수는 추론이 세는 표적이었다(추론 속 "paragraph" 수십 회). 모순 셋도 같이 풀렸다:
-        #   (1) '멈추지 마' vs EXIT의 자르기 → 첫 재탕 비트가 출구, 자르기는 EXIT가 정한다 / (2) 채우기 vs 재탕 금지 →
-        #   새 것을 가져오는 동안만 계속 / (3) 하한 출구 vs 상한 압력 → 수치 자체 없음.
-        #   유지: 세계 전진 지속성 문장(08-28 ⓖ 사건 중복 차단), no unrelated new plots. band2 리플레이 5/12 → 2/12.
-        #   스펙 composition/분석렌더_1차_구현스펙_2026-10-01.md §3. 구 문안 이력은 archive/bak_1차_2026-10-01/persona.py.
-        # [2026-10-02 모순정리 B] 앞부분 → 발언권(플레이어만 답할 수 있는 첫 지점까지 세계가 처리). 옛 "first resting point /
-        #   marks the exit"는 브레이크 쪽만 있던 문안 — 추론이 끝낼 자리를 찾는 데 썼다(springboard 117회/98판).
-        #   스펙 composition/끊기·수위블록_모순정리_스펙_2026-10-02.md. 닫는 절은 "the first point …"로 쟀다가 추론이 그걸
-        #   출구 찾기로 썼다("first point only player can answer") → "once every move still left to the world waits …"(측정 2판).
-        # [2026-10-10 끝 긍정문] A1은 그대로("final image"를 "final line"으로 바꾼 팔: 추론 낱말만 옮기고 끝 분포 같음 — 손뒤꼬리 E3-3).
-        #   Initialization(OpenAI·Gemini 두 경로) "대기" 문구 → "moves on its own time".
-        # [2026-10-10 닫기 문안 E1] "waits on the player's answer"가 닫는 자리를 '기다림'으로 정의해, 렌더가 기다리는 모습을
-        #   마지막 그림으로 그렸다("여전히 …있었다", "질문은 방 안에 남았다" — 정지 끝 46%). → "장면의 누군가가 플레이어 쪽으로
-        #   한 마지막 수 = 마지막 그림". 1차("world's last move")는 전조·상황 줄을 마지막 수로 읽어 분위기 꼬리가 붙었다.
-        #   측정 analysis_line/산문끝_닫기문안_스펙·측정_2026-10-10 (정지 끝 기존 6/10 → 2차 1/5).
-        "PROSE after ┫: the world's side resolves up to the PC's next move. Everything in the scene with "
+        "\n\n[System Reminder]\n"
+        "- Surface: Dice logs and system readouts stay off the page.\n"
+        "- Scope & pace after ┫: the world's side resolves up to the PC's next move. Everything in the scene with "
         "something to do before the PC's next move does it, in its own order and at its own length (a speech runs as "
         "long as it runs; a figure acts again while it still has the means), each beat bringing something the page does "
-        "not yet hold (a detail, a reaction, a change); the turn closes on the last move someone in the scene makes, "
-        # [2026-10-19 C53 ①] 질문 끝은 PC의 대답이 다음 일을 정할 때만(커뮤니티 아르곤 지시문판). 예시 앞자리 = 맞받을 수·진행 중인 행동.
-        # [2026-10-28 C91 E3] 고르라는 질문은 'PC 대답이 다음 일을 정함'을 늘 채웠다 → 질문 자리 = 묻는 사람 제 일. 'toward the player' 뺌
-        #   (사소한 장면에서 PC 쪽 수 = 말 걸기). 걸린 게 없으면 제 일 하는 몸으로 닫는다. 발언권(floor) → PC 의 다음 수(발언권 넘기기 = 지목 질문).
-        #   넘겨주기 한 줄(감정 팩터)은 끝 정의 **밖**에 둔다 — 끝을 '다음 수를 부르는 순간'으로 정의한 팔은 기다림 정지 5/12.
-        #   근거: output_artifact/C91_산문끝_메뉴질문_지도·스펙_2026-10-28 §10 · §12
-        # [2026-11-03 C111 D2'] 끝 목록에서 'a blow … before it lands'(칼을 공중에 멈추는 끝) 뺌 — EXIT 멈춤 은퇴의 짝. 일격은 그 응답 안에 닿는다.
-        "the one the player meets next (an act already under way, an offer the PC can still answer, "
-        "or simply the PC's own next move; a question about the asker's own business, such as a price, a name, "
-        # [2026-10-31 C97] 결정이 필요한 장면 — 마지막 줄 = 그 사람 자기 픽을 곧 할 일로(PC 가 멈출 수 있음), 넘기면 다음 턴에 진행 중.
-        #   C91 '제 일 질문' 허가가 업무 · 작전 장면에선 선택지 늘어놓기(메뉴)를 통과시켰다(합성 판 base 12/12 → 4/12).
-        #   측정 output_artifact/C97_결정장면_메뉴끝_측정·스펙_2026-10-31 §3 · §7. 짝: RB_WORLD Threads · Mira 응답 칸.
-        # [2026-11-03 C111] 낙엽 K1 — 'someone needs the PC's call' → '자기 다음 일이 PC 결정에 달린 사람'(wait 낱말 0 — C91 낱말표)(위기에서 유능한 사람이 PC 결정을 필요로 하는 꼴을 만들지 않게). 짝: RB_WORLD 질문 절.
-        "or a yes they need; when someone's own next step turns on the PC's call, the last line is their own pick, said as what they are "
-        "about to do, which the PC can still stop, and which a later turn finds under way if the PC lets it pass): "
-        "that move is the final image, and the cut there is EXIT's. Where the scene needs nothing "
-        "from the PC yet, its people go on with their own business, and the turn closes on that motion. "
-        "Running this side of the table is yours, and your judgment is trusted here. "
+        "not yet hold (a detail, a reaction, a change).\n"
+        "- Closing move: the turn closes on the last move someone in the scene makes, the one the player meets next — "
+        "an act already under way, an offer the PC can still answer, or simply the PC's own next move. A question "
+        "closes the turn only when it is about the asker's own business (a price, a name, or a yes they need); when "
+        "someone's own next step turns on the PC's call, the last line is their own pick, said as what they are "
+        "about to do, which the PC can still stop, and which a later turn finds under way if the PC lets it pass. "
+        "That move is the final image, and the cut there is EXIT's. Where the scene needs nothing from the PC yet, "
+        "its people go on with their own business, and the turn closes on that motion.\n"
+        "- Continuity & trust: running this side of the table is yours, and your judgment is trusted here. "
         "A motion the world makes happens once and then stands: what was posted stays posted, and a later turn "
         "finds it already done rather than doing it again. What fills the page grows from what the scene already "
-        "holds, never from re-rendering what an earlier turn put on the page; no unrelated new plots.)"
+        "holds, never from re-rendering what an earlier turn put on the page; no unrelated new plots."
     )
     # [2026-07-08 DTG [15] 이식 — deepseek 렌더 게이트] 한국어 순도 잠금: V4 추론-ON 운용에서
-    # 한자/영어 사고-흔적·번역체가 산문으로 새는 것 방지 (DS 계열 고질, GLM 경로 무영향).
-    if "deepseek" in (getattr(config, "OPENAI_MODEL_ID", "") or "").lower():
+    # 한자/영어 사고-흔적·번역체가 산문으로 새는 것 방지 (DS 계열 고질, Gemini/GLM 경로 무영향).
+    # [2026-11-25 수리] OpenAI 백엔드(OpenAIChatSessionAdapter)일 때만 발화하도록 백엔드 가드 추가.
+    if (isinstance(chat_session, OpenAIChatSessionAdapter)
+            and "deepseek" in (getattr(config, "OPENAI_MODEL_ID", "") or "").lower()):
         hidden_reminder += (
-            " (Output purity: the prose after the closing mark is natural Korean only. No traces of "
-            "Chinese or English thinking, no translationese, no roleplay/meta terminology in the visible reply.)"
+            "\n- Output purity: the prose after the closing mark is natural Korean only. No traces of "
+            "Chinese or English thinking, no translationese, no roleplay/meta terminology in the visible reply."
         )
         # [2026-08-16 추론 레지스터 앵커 — DSH 이탈 보정] V4 0813 실측: 캡 지시 무시, 추론 12.9k자
         # (07-05 폭주 이력 재발, [reasoning-trace] render reasoning_chars). 커뮤니티 관측(DSH 밖에서는
