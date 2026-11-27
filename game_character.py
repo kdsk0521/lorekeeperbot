@@ -971,31 +971,28 @@ def export_chronicle_book(channel_id: str, incremental: bool = False) -> Tuple[s
     # [2026-10-26 C80] ③ 연대기 장(deep_memory 행 data["chapters"]) — 롤링 없이 쌓이므로 증분은 장 id 워터마크
     #   (id 는 만든 순서로 1씩 큰다. created_turn 은 배경 큐가 밀리면 두 장이 같은 턴을 가질 수 있다).
     #   전체 내보내기에는 0장(옛 deep 서사, 얼린 것)도 맨 앞에 싣는다. 루트 chronicles(②)는 레거시 장으로 위에서 그대로.
-    _v2_layers = bool(getattr(config, "MEMORY_LAYERS_V2", False))
     n_chap = 0
-    chapters = []
     max_chap_id = 0
     id_watermark = 0
-    if _v2_layers:
-        import fermentation
-        _deep_nar, _deep_data = domain_manager.get_deep_memory(channel_id)
-        chapters = [c for c in fermentation.get_chapters(_deep_data) if not c.get("legacy")]
-        if incremental:
-            id_watermark = domain_manager.get_last_chronicle_export_chapter(channel_id)
-        elif isinstance(_deep_nar, str) and _deep_nar.strip():
-            items.append({"title": "0장 · 이전 기록", "content": _deep_nar.strip(), "timestamp": 0, "unresolved": ""})
-        for ch in chapters:
-            cid = int(ch.get("id") or 0)
-            if incremental and cid <= id_watermark:
-                continue
-            items.append({
-                "title": fermentation.chapter_title(ch),
-                "content": str(ch.get("text") or ""),
-                "timestamp": float(ch.get("created_at") or 0),
-                "unresolved": "",
-            })
-            n_chap += 1
-            max_chap_id = max(max_chap_id, cid)
+    import fermentation
+    _deep_nar, _deep_data = domain_manager.get_deep_memory(channel_id)
+    chapters = [c for c in fermentation.get_chapters(_deep_data) if not c.get("legacy")]
+    if incremental:
+        id_watermark = domain_manager.get_last_chronicle_export_chapter(channel_id)
+    elif isinstance(_deep_nar, str) and _deep_nar.strip():
+        items.append({"title": "0장 · 이전 기록", "content": _deep_nar.strip(), "timestamp": 0, "unresolved": ""})
+    for ch in chapters:
+        cid = int(ch.get("id") or 0)
+        if incremental and cid <= id_watermark:
+            continue
+        items.append({
+            "title": fermentation.chapter_title(ch),
+            "content": str(ch.get("text") or ""),
+            "timestamp": float(ch.get("created_at") or 0),
+            "unresolved": "",
+        })
+        n_chap += 1
+        max_chap_id = max(max_chap_id, cid)
 
     if not items:
         if incremental and (lore_entries or chronicle_entries or chapters):
@@ -1007,8 +1004,7 @@ def export_chronicle_book(channel_id: str, incremental: bool = False) -> Tuple[s
     lines = []
     lines.append(f"# Chronicle Export ({mode_text}) - {channel_id}")
     lines.append(f"Date: {time.strftime('%Y-%m-%d %H:%M')}")
-    lines.append(f"Items: {len(items)} (기록보드 {n_board} / 연대기 {n_chron}"
-                 + (f" / 장 {n_chap}" if _v2_layers else "") + ")\n")
+    lines.append(f"Items: {len(items)} (기록보드 {n_board} / 연대기 {n_chron} / 장 {n_chap})\n")
 
     for entry in items:
         date_str = time.strftime('%Y-%m-%d', time.localtime(entry.get('timestamp', 0)))

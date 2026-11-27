@@ -370,9 +370,7 @@ class TheoriaAnalyzer:
             _form_blk = ""
         if _form_blk:
             _vessel_blk = (_vessel_blk.rstrip("\n") + "\n" + _form_blk) if _vessel_blk else _form_blk
-        _schema = self._get_output_schema()
-        if getattr(config, "MEMORY_CURRENT", False):
-            _schema = _schema.replace(_KNOWS_DESC_OLD, _KNOWS_DESC_NEW, 1)   # [2026-10-27 C85]
+        _schema = self._get_output_schema().replace(_KNOWS_DESC_OLD, _KNOWS_DESC_NEW, 1)   # [2026-10-27 C85]
         if _vessel_blk:
             # 스키마 태그 **안**(최종 언어 점검 앞)에 — 밖에 두면 "ALL these fields"에서 빠져 조용히 누락될 수 있다.
             _cut = _schema.rfind("\n<language_final>")
@@ -712,9 +710,9 @@ Any render-facing field whose value would contain Hangul → write that field's 
             except Exception as _e_rs:
                 logger.debug("[Theoria] 4b Reserve skip: %s", _e_rs)
                 _reserve = {}
-        # [2026-10-27 C85] 4b 장기 앎 재료 — 장면 인물(scene_cast)만, 상한 KNOW_PAGE_NPCS_T1. 손잡이 끔 = 빈 dict(종전 바이트).
+        # [2026-10-27 C85] 4b 장기 앎 재료 — 장면 인물(scene_cast)만, 상한 KNOW_PAGE_NPCS_T1.
         _learned = {}
-        if _npc_state_names and getattr(config, "MEMORY_CURRENT", False):
+        if _npc_state_names:
             try:
                 import wiki_store as _ws_c85
                 _learned = _ws_c85.learned_lines_for(
@@ -862,36 +860,34 @@ Any render-facing field whose value would contain Hangul → write that field's 
         #   Knowledge는 위 4b가 이미 `Knows:`로 주므로 **제외**(이중 투입 금지).
         #   lore 절도 제외 — compile_for는 play 절만 낸다.
         try:
-            if getattr(config, "WIKI_COMPILE", False):
-                _ch_w3 = str(anchors.get("channel_id", "") or "")
-                if _ch_w3:
-                    _w3_names = []
-                    for _n in (list(anchors.get("scene_cast") or [])
-                               + list(anchors.get("nearby_cast") or [])
-                               + list(_npc_state_names)
-                               + list(recall_evidence.keys())):
-                        if not isinstance(_n, str) or not _n.strip():
-                            continue
-                        if str(_inactive.get(_n) or "") == "dead":
-                            continue
-                        if _n not in _w3_names:
-                            _w3_names.append(_n)
-                    # [2026-09-14 W5] 현재 위치 + 이번 턴 세력을 뒤에 붙인다(상한 그대로).
-                    try:
-                        if getattr(config, "WIKI_PLACES", False):
-                            import wiki_store as _ws_w5
-                            for _n5 in _ws_w5.extra_entity_names(
-                                    _ch_w3, str(anchors.get("action_text", "") or "")):
-                                if _n5 not in _w3_names:
-                                    _w3_names.append(_n5)
-                    except Exception:
-                        pass
-                    if _w3_names:
-                        import wiki_store as _ws_w3
-                        _wc = _ws_w3.compile_for(_ch_w3, "T1", _w3_names,
-                                                 exclude_sections=("Knowledge",))
-                        if _wc.get("text"):
-                            parts.append("### 4f. WIKI (play sections)\n" + _wc["text"])
+            _ch_w3 = str(anchors.get("channel_id", "") or "")
+            if _ch_w3:
+                _w3_names = []
+                for _n in (list(anchors.get("scene_cast") or [])
+                           + list(anchors.get("nearby_cast") or [])
+                           + list(_npc_state_names)
+                           + list(recall_evidence.keys())):
+                    if not isinstance(_n, str) or not _n.strip():
+                        continue
+                    if str(_inactive.get(_n) or "") == "dead":
+                        continue
+                    if _n not in _w3_names:
+                        _w3_names.append(_n)
+                # [2026-09-14 W5] 현재 위치 + 이번 턴 세력을 뒤에 붙인다(상한 그대로).
+                try:
+                    import wiki_store as _ws_w5
+                    for _n5 in _ws_w5.extra_entity_names(
+                            _ch_w3, str(anchors.get("action_text", "") or "")):
+                        if _n5 not in _w3_names:
+                            _w3_names.append(_n5)
+                except Exception:
+                    pass
+                if _w3_names:
+                    import wiki_store as _ws_w3
+                    _wc = _ws_w3.compile_for(_ch_w3, "T1", _w3_names,
+                                             exclude_sections=("Knowledge",))
+                    if _wc.get("text"):
+                        parts.append("### 4f. WIKI (play sections)\n" + _wc["text"])
         except Exception as e:
             logger.debug("[Theoria] wiki compile skipped: %s", e)
 
@@ -1460,18 +1456,17 @@ Return valid JSON with EXACTLY these fields. ENGLISH telegraphic ONLY (Korean on
 
     def _narrative_schema_text(self) -> str:
         s = self._NARRATIVE_SCHEMA
-        if getattr(config, "OFFSTAGE_SEEN_BLOCK", False):
-            if s.count(self._HOOK_END) == 1:
-                s = s.replace(self._HOOK_END, self._HOOK_END[:-1] + self._OFFSTAGE_SEEN_HOOK + ")", 1)
-            if s.count(self._TRACE_END) == 1:
-                s = s.replace(self._TRACE_END, self._TRACE_END[:-1] + self._OFFSTAGE_SEEN_TRACE + ")", 1)
+        if s.count(self._HOOK_END) == 1:
+            s = s.replace(self._HOOK_END, self._HOOK_END[:-1] + self._OFFSTAGE_SEEN_HOOK + ")", 1)
+        if s.count(self._TRACE_END) == 1:
+            s = s.replace(self._TRACE_END, self._TRACE_END[:-1] + self._OFFSTAGE_SEEN_TRACE + ")", 1)
         return s
 
     def _last_seen_block(self, channel_id: str, turn_now: int) -> str:
         """[2026-11-02 C106] `### LAST SEEN OFF STAGE` — 최근 OFFSTAGE_SEEN_TURNS 턴 프레임에서 무대 밖 사람의 마지막 그림.
         한 사람 = 가장 최근 프레임 하나(그 안에선 흔적 > hook > 무대 위였음). 지금 0단(PC 와 같은 노드)인 사람 · PC 는 뺀다.
         무대 위였음(onstage)은 출석을 풀 수 있을 때만 — 못 풀면 흔적 · hook 줄만. 실패 · 없음 = ""."""
-        if not channel_id or not getattr(config, "OFFSTAGE_SEEN_BLOCK", False) or int(turn_now or 0) <= 0:
+        if not channel_id or int(turn_now or 0) <= 0:
             return ""
         try:
             frames = (domain_manager.get_scene_continuity(channel_id) or {}).get("frames") or []

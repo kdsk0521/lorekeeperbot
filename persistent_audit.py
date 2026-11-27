@@ -211,9 +211,7 @@ async def run_persistent_audit(client, model_id: str, channel_id: str) -> Option
             counts[cat] = len(items)
 
         # [2026-09-14 S5a] 출처 각주 — report 확정 직후, 카운트 로그 전. 로그·vlog용 사본에만.
-        _annotated = None
-        if getattr(config, "V10_FACT_SOURCES", False):
-            _annotated = _annotate_with_sources(channel_id, report)
+        _annotated = _annotate_with_sources(channel_id, report)
 
         total = sum(counts.values())
         _turn = domain_manager.get_world_state(channel_id).get("turn_index", 0)

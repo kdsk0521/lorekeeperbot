@@ -899,8 +899,6 @@ def end_clocks_on_page(channel_id: str, items: Any, source_text: str, turn: int 
     out: Dict[str, Any] = {"ended": [], "receipts": [], "rejected": 0}
     if not channel_id or not isinstance(items, list) or not items:
         return out
-    if not getattr(config, "CLOCKS_ENDED_ON_PAGE", True):
-        return out
     try:
         import thread_ledger
     except Exception:

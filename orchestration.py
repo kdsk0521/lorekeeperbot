@@ -567,24 +567,16 @@ class OrchestrationService:
                     # [2026-09-14 S5a] 출처 원장 조인 키 — 이번 턴 turn_index + 유저 메시지 id.
                     # (Model 행엔 message_id가 없어 유저 메시지 id가 유일한 앵커.)
                     _src_fs = None
-                    if getattr(config, "V10_FACT_SOURCES", False):
-                        try:
-                            _src_fs = {
-                                "turn": int((domain_manager.get_world_state(channel_id) or {}).get("turn_index", 0) or 0),
-                                "message_id": getattr(message, "id", None),
-                            }
-                        except Exception:
-                            _src_fs = None
+                    try:
+                        _src_fs = {
+                            "turn": int((domain_manager.get_world_state(channel_id) or {}).get("turn_index", 0) or 0),
+                            "message_id": getattr(message, "id", None),
+                        }
+                    except Exception:
+                        _src_fs = None
                     domain_manager.update_npc_knowledge(channel_id, npc_name, k_data, src=_src_fs)
             logger.info(f"[NPC Knowledge] Persisted for {len(new_knowledge)} NPCs")
-
-            # Knowledge Propagation: 같은 장면 NPC 간 지식 전파 ([07-19] PC 혼입 가드 동반)
-            scene_npcs = [n for n in new_knowledge.keys() if not domain_manager.is_pc_name(n, _pc_masks_k)]
-            # [2026-10-27 C85 D2] 전파는 손잡이 KNOWLEDGE_PROPAGATE(기본 끔) — 원문에 없는 "말해 줬다"를 지어내서.
-            if len(scene_npcs) >= 2 and getattr(config, "KNOWLEDGE_PROPAGATE", True):
-                prop_count = domain_manager.propagate_npc_knowledge(channel_id, scene_npcs)
-                if prop_count:
-                    logger.info(f"[Knowledge Propagation] {prop_count} facts shared among {scene_npcs}")
+            # [2026-11-26] 같은 장면 NPC 자동 지식 전파(KNOWLEDGE_PROPAGATE) 은퇴.
 
         # 장면 타입 추적
         curr_scene = ctx.scene_type or "normal"
@@ -1534,11 +1526,10 @@ class OrchestrationService:
                     seeded = (wiki_store.page_source(channel_id, pid) == wiki_store.SEED_SOURCE)
                 except Exception:
                     seeded = False
-        # [C95] 무대 밖 턴 = 이름 든 줄만(NPC 만) · 이름 열쇠 펴기. 끄면 옛 호출 그대로.
+        # [C95] 무대 밖 턴 = 이름 든 줄만(NPC 만) · 이름 열쇠 펴기.
         raw, srcs = memory_index.growth_raw_text(channel_id, turns, [name] + aliases,
                                                  int(getattr(config, "GROWTH_INPUT_CHARS", 12000) or 12000),
-                                                 **({"onstage_check": ekind == "npc", "expand_keys": True}
-                                                    if getattr(config, "GROWTH_ONSTAGE", False) else {}))
+                                                 onstage_check=(ekind == "npc"), expand_keys=True)
         if not raw.strip():
             # 원문 다리가 없다(색인 구간 빔 · 행 트림) — 같은 턴을 다시 세지 않게 도장만 넘긴다(콜 0).
             sqlite_store.append_growth_log(channel_id, pid, upto, now_t)
@@ -1546,11 +1537,9 @@ class OrchestrationService:
         body, h = wiki_store.get_play_body(channel_id, pid, "Observed")
         item_secs = tuple(s for s in wiki_store._play_enum(kind) if wiki_store._is_item_section(s))
         existing_full = {s: wiki_store.get_play_body(channel_id, pid, s)[0] for s in item_secs}
-        # 프롬프트엔 절마다 최근 GROWTH_ITEMS_SHOWN 줄만(History 는 끝없이 자란다) — 중복 판정은 코드가 전체로 한다.
-        # [2026-10-29 C94] V2(GROWTH_SLOTS) = 맥락용 최근 GROWTH_ITEMS_SHOWN_V2 줄 — 반복 대조는 코드(정확 + 임베딩 의미 중복).
-        _v2 = bool(getattr(config, "GROWTH_SLOTS", False))
-        _shown = max(1, int(getattr(config, "GROWTH_ITEMS_SHOWN_V2" if _v2 else "GROWTH_ITEMS_SHOWN", 40) or 40))
-        _omit = "(%d earlier lines omitted)" if _v2 else "(앞 %d줄 생략)"
+        # [2026-10-29 C94] 맥락용 최근 GROWTH_ITEMS_SHOWN_V2 줄 — 반복 대조는 코드(정확 + 임베딩 의미 중복).
+        _shown = max(1, int(getattr(config, "GROWTH_ITEMS_SHOWN_V2", 20) or 20))
+        _omit = "(%d earlier lines omitted)"
         existing = {}
         for _s, _b in existing_full.items():
             _ls = [ln for ln in str(_b or "").splitlines() if ln.strip()]
@@ -1559,14 +1548,10 @@ class OrchestrationService:
         lore_secs = wiki_store.get_lore_sections(channel_id, pid)
         lore_text = "\n\n".join(f"### {k}\n{v}" for k, v in lore_secs.items())
         try:
-            if _v2:
-                # [C94 D6] 로어 = 가장 관련 있는 청크 하나 통째(`!룰` 전문은 그대로) · 3단 쿼리 = 이번 원문 앞(Observed 는 짧은 대기실).
-                grounding = await npc_manager.build_distill_grounding(
-                    channel_id, name, aliases=aliases, observations=body, seen_labels=seen_labels, client=self.client,
-                    max_chunks=1, chunk_chars=0, query=raw[:1500])
-            else:
-                grounding = await npc_manager.build_distill_grounding(
-                    channel_id, name, aliases=aliases, observations=body, seen_labels=seen_labels, client=self.client)
+            # [C94 D6] 로어 = 가장 관련 있는 청크 하나 통째(`!룰` 전문은 그대로) · 3단 쿼리 = 이번 원문 앞(Observed 는 짧은 대기실).
+            grounding = await npc_manager.build_distill_grounding(
+                channel_id, name, aliases=aliases, observations=body, seen_labels=seen_labels, client=self.client,
+                max_chunks=1, chunk_chars=0, query=raw[:1500])
         except Exception:
             grounding = ""
         try:
@@ -1578,17 +1563,17 @@ class OrchestrationService:
         if ekind == "pc":
             _frs_now = (domain_manager.get_ai_memory(channel_id, key) or {}).get("passives") or []
             frag_names = ", ".join(str(f.get("name")) for f in _frs_now if isinstance(f, dict) and f.get("name"))
-        _npc_now = (npc_manager.get_npc(channel_id, name) or {}) if (_v2 and ekind == "npc") else {}
+        _npc_now = (npc_manager.get_npc(channel_id, name) or {}) if ekind == "npc" else {}
         _t_call = time.perf_counter()
         out = await cognition.grow_play_sections(
             self.client, name, kind, lore_text, body, raw, existing_items=existing, item_sections=item_secs,
             grounding=grounding, corrections_block=corr, want_aspects=(ekind == "npc"), want_fragments=(ekind == "pc"),
             fragments_text=frag_names, seeded=seeded,
-            **({"trait_slots": list(_npc_now.get("aspects") or []), "high_concept": str(_npc_now.get("high_concept") or ""),
-                "observed_cap": _growth_observed_cap()} if _v2 else {}))
+            trait_slots=list(_npc_now.get("aspects") or []), high_concept=str(_npc_now.get("high_concept") or ""),
+            observed_cap=_growth_observed_cap())
         _ms_call = int((time.perf_counter() - _t_call) * 1000)
         _v2log = ""
-        if _v2 and out:
+        if out:
             if ekind == "npc":
                 # [C94 검토] 콜 동안 굳은 결이 바뀌었으면(OOC 편집 등) 칸 번호가 어긋난다 — op 는 버리고 지금 것을 둔다.
                 _npc_live = npc_manager.get_npc(channel_id, name) or {}
@@ -1605,7 +1590,7 @@ class OrchestrationService:
         _adopt = []
         if out and ekind == "pc" and new_body:
             new_body, _adopt = OrchestrationService._take_fragments(channel_id, key, new_body, out.get("fragments"))
-        if _v2 and ekind == "pc" and new_body:
+        if ekind == "pc" and new_body:
             # [C94 검토] PC = 조각을 뺀 뒤 자른다(조각 인용이 잘린 꼬리에 있으면 잃는다).
             _cap_pc = _growth_observed_cap()
             if _cap_pc > 0 and len(new_body) > _cap_pc:
@@ -1642,15 +1627,14 @@ class OrchestrationService:
                                                     lore_secs, now_t, _adopt)
             except Exception as _e_post:
                 logger.warning(f"[Growth] {kind} {name}: 정리 뒤 몫 skipped: {_e_post}")
-        elif _v2 and ekind == "npc" and out:
+        elif ekind == "npc" and out:
             # [C94 검토] Observed 를 안 썼어도(빈 대기실 = V2 에선 정당한 답) 굳은 결 · 하이 컨셉 · trouble 은 저장한다.
             try:
                 OrchestrationService._save_npc_slots(channel_id, name, out)
             except Exception as _e_slots:
                 logger.warning(f"[Growth] {kind} {name}: 굳은 결 저장 skipped: {_e_slots}")
         logger.info(f"[Growth] {kind} {name}: 턴 {len(turns)}개(~T{upto}) → Observed {len(body)}→{len(new_body)}자 "
-                    f"· 항목 +{rc.get('items', 0)}"
-                    + (f" · in={out.get('_in_chars', 0)} · ms={_ms_call} · {_v2log}" if _v2 else ""))
+                    f"· 항목 +{rc.get('items', 0)} · in={out.get('_in_chars', 0)} · ms={_ms_call} · {_v2log}")
         return True
 
     @staticmethod
@@ -1707,7 +1691,7 @@ class OrchestrationService:
             _m["trouble"] = out["trouble"]
         _asp = out.get("aspects")
         if isinstance(_asp, list) and _asp:
-            _lim = max(6, int(getattr(config, "GROWTH_TRAIT_SLOTS", 6) or 6)) if getattr(config, "GROWTH_SLOTS", False) else 6
+            _lim = max(6, int(getattr(config, "GROWTH_TRAIT_SLOTS", 6) or 6))
             _m["aspects"] = [str(a).strip() for a in _asp if a and str(a).strip()][:_lim]
         if _m != _cur:
             npc_manager.update_npc(channel_id, name, _m)
@@ -1885,21 +1869,16 @@ class OrchestrationService:
             #   이후 !다시의 save_domain(snapshot) 이음매가 sync_fermented([])로 행을 전부 지웠다.
             #   행 읽기가 None(실패)이면 세 키를 싣지 않는다 → 복원부의 "no history rows — not rewound" 경로.
             _snap_f = _snap_dr = None
-            if getattr(config, "V10_HISTORY_READ_FROM_SQLITE", False):
-                try:
-                    import sqlite_store as _ss_snap
-                    _snap_f = _ss_snap.read_fermented(channel_id)
-                    _snap_dr = _ss_snap.read_deep(channel_id)
-                except Exception as _e_snap:
-                    logger.debug(f"[!다시] history rows snapshot skip: {_e_snap}")
-                if _snap_f is not None and _snap_dr is not None:
-                    _snap_domain["fermented_history"] = _snap_f
-                    _snap_domain["deep_memory"] = _snap_dr.get("narrative") or ""
-                    _snap_domain["deep_memory_data"] = _snap_dr.get("data") or {}
-            else:
-                _snap_domain["fermented_history"] = domain_manager.get_fermented_history(channel_id)
-                _snap_dn, _snap_dd = domain_manager.get_deep_memory(channel_id)
-                _snap_domain["deep_memory"], _snap_domain["deep_memory_data"] = _snap_dn, _snap_dd
+            try:
+                import sqlite_store as _ss_snap
+                _snap_f = _ss_snap.read_fermented(channel_id)
+                _snap_dr = _ss_snap.read_deep(channel_id)
+            except Exception as _e_snap:
+                logger.debug(f"[!다시] history rows snapshot skip: {_e_snap}")
+            if _snap_f is not None and _snap_dr is not None:
+                _snap_domain["fermented_history"] = _snap_f
+                _snap_domain["deep_memory"] = _snap_dr.get("narrative") or ""
+                _snap_domain["deep_memory_data"] = _snap_dr.get("data") or {}
             # [2026-10-25 C77 C-3 · Q16] 비밀 원장 사본 — 덮어쓰기 표라 워터마크로 못 되감는다(`restore_secrets` 가 통째로).
             _snap_secrets = None
             try:
@@ -2590,24 +2569,22 @@ class OrchestrationService:
             try:
                 import sqlite_store as _ss_rs
                 import state_guards as _sg_rs
-                if getattr(config, "V10_NPCS_READ_FROM_SQLITE", False):
-                    _snap_npcs = snapshot.get("npcs") or {}
-                    for _nm in list((_ss_rs.read_npcs(channel_id) or {}).keys()):
-                        if _nm not in _snap_npcs:
-                            _ss_rs.delete_npc_row(channel_id, _nm)
-                    _clean_n = {k: c for k, c in ((k, _sg_rs.validate_npc_write(k, v)) for k, v in _snap_npcs.items())
-                                if c is not None}
-                    if _clean_n:
-                        _ss_rs.bulk_upsert_npcs(channel_id, _clean_n)
-                if getattr(config, "V10_KNOWLEDGE_READ_FROM_SQLITE", False):
-                    _snap_kn = snapshot.get("npc_knowledge") or {}
-                    for _nm in list((_ss_rs.read_knowledge_all(channel_id) or {}).keys()):
-                        if _nm not in _snap_kn:
-                            _ss_rs.delete_knowledge(channel_id, _nm)
-                    _clean_k = {k: c for k, c in ((k, _sg_rs.validate_knowledge_write(k, v)) for k, v in _snap_kn.items())
-                                if c is not None}
-                    if _clean_k:
-                        _ss_rs.upsert_knowledge_bulk(channel_id, _clean_k)
+                _snap_npcs = snapshot.get("npcs") or {}
+                for _nm in list((_ss_rs.read_npcs(channel_id) or {}).keys()):
+                    if _nm not in _snap_npcs:
+                        _ss_rs.delete_npc_row(channel_id, _nm)
+                _clean_n = {k: c for k, c in ((k, _sg_rs.validate_npc_write(k, v)) for k, v in _snap_npcs.items())
+                            if c is not None}
+                if _clean_n:
+                    _ss_rs.bulk_upsert_npcs(channel_id, _clean_n)
+                _snap_kn = snapshot.get("npc_knowledge") or {}
+                for _nm in list((_ss_rs.read_knowledge_all(channel_id) or {}).keys()):
+                    if _nm not in _snap_kn:
+                        _ss_rs.delete_knowledge(channel_id, _nm)
+                _clean_k = {k: c for k, c in ((k, _sg_rs.validate_knowledge_write(k, v)) for k, v in _snap_kn.items())
+                            if c is not None}
+                if _clean_k:
+                    _ss_rs.upsert_knowledge_bulk(channel_id, _clean_k)
             except Exception as _e_rs:
                 logger.warning(f"[!다시] SQLite NPC/지식 재동기화 실패(무시): {_e_rs}")
             # [2026-10-25 C77 C-3 · Q16] 비밀 원장 → 턴 시작 모양(공개 처리 · turn_count · 그 턴에 선 행까지). 옛 스냅샷(사본 없음)은 손 안 댐.
@@ -2646,12 +2623,10 @@ class OrchestrationService:
             # 사건 문서(발효 엔트리)는 위 스냅샷 오버레이가 이미 되감으므로 여기선 절만 본다.
             # WIKI_PATCHES와 무관하게 WIKI_PAGES 게이트만 본다(옛 패치도 되감아야 하므로).
             try:
-                import config as _cfg_wr
-                if getattr(_cfg_wr, "WIKI_PAGES", False):
-                    import wiki_store as _ws_wr
-                    _snap_turn = int((snapshot.get("world_state", {}) or {}).get("turn_index", 0) or 0)
-                    _wr_n = _ws_wr.revert_sections_after(channel_id, _snap_turn + 1)
-                    logger.info(f"[Wiki] revert from_turn={_snap_turn + 1} sections={_wr_n}")
+                import wiki_store as _ws_wr
+                _snap_turn = int((snapshot.get("world_state", {}) or {}).get("turn_index", 0) or 0)
+                _wr_n = _ws_wr.revert_sections_after(channel_id, _snap_turn + 1)
+                logger.info(f"[Wiki] revert from_turn={_snap_turn + 1} sections={_wr_n}")
             except Exception as _e_wr:
                 logger.debug(f"[Wiki] revert skipped: {_e_wr}")
             # [2026-11-06 C117 A1] 위키 페이지 되감기 — play 본문(위) **뒤**, 편집 일지 재적용(아래) **앞**.

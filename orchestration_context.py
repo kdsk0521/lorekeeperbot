@@ -365,20 +365,19 @@ def _build_smart_history(ctx: ResponseContext) -> str:
     import fermentation
     all_hist = ctx.domain_data.get('history', [])
     # [2026-10-27 C86] 창 = 안 삭힌 원문 전부(도메인 history 엔 안 삭힌 것만 남는다) — 창과 발효를 맞물려 공백 0.
-    #   안전 상한(글자)만 오래된 것부터 뺀다(F1 실패가 이어져 history 가 불어날 때). 끄면 옛 12 창.
+    #   안전 상한(글자)만 오래된 것부터 뺀다(F1 실패가 이어져 history 가 불어날 때).
     try:
         import config as _cfg_c86
-        if getattr(_cfg_c86, "FERMENT_TRIGGER_V2", False):
-            _cap = int(getattr(_cfg_c86, "RENDER_WINDOW_MAX_CHARS", 60000) or 0)
-            _hist = [h for h in all_hist if isinstance(h, dict)]
-            _floor = max(2, int(getattr(_cfg_c86, "UNFERMENTED_MIN", 12)))   # 최근 몫은 상한과 상관없이(옛 창도 늘 12)
-            if _cap > 0:
-                _tot = sum(len(str(h.get("content") or "")) for h in _hist)
-                while len(_hist) > _floor and _tot > _cap:
-                    _h0 = _hist.pop(0)
-                    _tot -= len(str(_h0.get("content") or ""))
-            ctx.smart_history = _hist
-            return "\n".join([f"{h.get('role', '')}: {h.get('content', '')}" for h in _hist])
+        _cap = int(getattr(_cfg_c86, "RENDER_WINDOW_MAX_CHARS", 60000) or 0)
+        _hist = [h for h in all_hist if isinstance(h, dict)]
+        _floor = max(2, int(getattr(_cfg_c86, "UNFERMENTED_MIN", 12)))   # 최근 몫은 상한과 상관없이(옛 창도 늘 12)
+        if _cap > 0:
+            _tot = sum(len(str(h.get("content") or "")) for h in _hist)
+            while len(_hist) > _floor and _tot > _cap:
+                _h0 = _hist.pop(0)
+                _tot -= len(str(_h0.get("content") or ""))
+        ctx.smart_history = _hist
+        return "\n".join([f"{h.get('role', '')}: {h.get('content', '')}" for h in _hist])
     except Exception as _e_c86:
         logger.debug(f"[Context] C86 window skip: {_e_c86}")
     target_tokens = 10000  # [Cost-Diet] 6턴(12메시지) 수준. 장기 맥락은 fermented_history가 커버.

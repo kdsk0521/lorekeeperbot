@@ -167,8 +167,6 @@ def _luka_recall_block(channel_id: str, raw_content: str) -> str:
     """과거형 마커가 있을 때만 history_log 발췌 블록. 실패·해당 없음이면 빈 문자열."""
     try:
         import config as _cfg
-        if not getattr(_cfg, "V10_HISTORY_EVIDENCE", False):
-            return ""
         body = _luka_ooc_body(raw_content)
         markers = tuple(getattr(_cfg, "MEMORY_PAST_INTENT_MARKERS", ()))
         if not body or not any(m in body for m in markers):
@@ -231,9 +229,6 @@ def _luka_wiki_block(channel_id: str, raw_content: str) -> str:
     재탕 위험 0). 이름 추출은 S4 `_luka_recall_keywords`를 그대로 재사용하고,
     명부 밖 토큰은 `wiki_store.resolve_page`가 알아서 버린다(중복 구현 0)."""
     try:
-        import config as _cfg
-        if not getattr(_cfg, "WIKI_COMPILE", False):
-            return ""
         body = _luka_ooc_body(raw_content)
         if not body:
             return ""

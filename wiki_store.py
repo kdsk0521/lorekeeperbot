@@ -581,8 +581,6 @@ def pc_page_id(channel_id: str, uid: Any) -> Optional[str]:
 def ensure_pc_page(channel_id: str, uid: Any, mask: str, *, turn: Optional[int] = None) -> Optional[str]:
     """`!가면` 진입 — PC 인물 페이지 생성/개명(멱등). id는 uid에 묶인다(가면을 바꿔도 같은 페이지,
     옛 가면은 별칭으로). 이름 정규화·별칭 병합은 ensure_page와 같은 규칙."""
-    if not getattr(config, "WIKI_PAGES", False):
-        return None
     if not channel_id or uid is None or not str(uid).strip() or not str(mask or "").strip():
         return None
     conn = _conn(channel_id)
@@ -1178,16 +1176,13 @@ def apply_patches(channel_id: str, patches: Any, notes: Any,
     counts["merge_retract"] = 0
     counts["retract_miss"] = 0
     counts["ungrounded"] = 0
-    if not getattr(config, "WIKI_PATCHES", False):
-        return counts
     if not isinstance(patches, list) or not patches:
         logger.info("[Wiki] patches " + " ".join(f"{k}={counts[k]}" for k in _PATCH_COUNT_KEYS)
                     + f" quote_stripped={counts['quote_stripped']}"
                     + f" agg_hit={counts['agg_hit']} promoted={counts['promoted']}"
-                + (f" merge add={counts['merge_add']} keep={counts['merge_keep']}"
-                   f" retract={counts['merge_retract']} retract_miss={counts['retract_miss']}"
-                   f" ungrounded={counts['ungrounded']}"
-                   if getattr(config, "MEMORY_LINEAGE", False) else ""))
+                + f" merge add={counts['merge_add']} keep={counts['merge_keep']}"
+                + f" retract={counts['merge_retract']} retract_miss={counts['retract_miss']}"
+                + f" ungrounded={counts['ungrounded']}")
         return counts
 
     by_name: Dict[str, dict] = {}
@@ -1284,9 +1279,7 @@ def apply_patches(channel_id: str, patches: Any, notes: Any,
             body = content
             # [2026-09-14 S5b E14] Observed는 가산적 — 모델이 안 쓴 문장을 프로그램이 보존한다.
             #   기준 본문은 **DB 전체**(get_sections)지 노트 발췌가 아니다. 게이트 ①~⑥ 불변.
-            if (section == "Observed"
-                    and getattr(config, "MEMORY_LINEAGE", False)
-                    and getattr(config, "WIKI_OBSERVED_ADDITIVE", False)):
+            if section == "Observed":
                 _cur = [x for x in get_sections(channel_id, page_id) if x["section"] == section]
                 _old = (_cur[0]["body"] if _cur else "") or ""
                 body, _a, _b, _c, _d = _merge_observed(_old, content, raw.get("retract"))
@@ -1309,8 +1302,7 @@ def apply_patches(channel_id: str, patches: Any, notes: Any,
             counts["ok"] += 1
             # [2026-09-14 S5b E12] 미검증 블록에서 온 패치는 표시만 달고 적용된다(거부 아님).
             _mk = str(getattr(config, "MEMORY_UNGROUNDED_MARK", "(미검증)"))
-            if (getattr(config, "MEMORY_LINEAGE", False) and _mk
-                    and content.lstrip().startswith(_mk)):
+            if _mk and content.lstrip().startswith(_mk):
                 counts["ungrounded"] += 1
                 logger.info(f"[Wiki] patch page={page_id} section={section} "
                             f"op={op} accepted(ungrounded)")
@@ -1320,10 +1312,9 @@ def apply_patches(channel_id: str, patches: Any, notes: Any,
     logger.info("[Wiki] patches " + " ".join(f"{k}={counts[k]}" for k in _PATCH_COUNT_KEYS)
                 + f" quote_stripped={counts['quote_stripped']}"
                 + f" agg_hit={counts['agg_hit']} promoted={counts['promoted']}"
-                + (f" merge add={counts['merge_add']} keep={counts['merge_keep']}"
-                   f" retract={counts['merge_retract']} retract_miss={counts['retract_miss']}"
-                   f" ungrounded={counts['ungrounded']}"
-                   if getattr(config, "MEMORY_LINEAGE", False) else ""))
+                + f" merge add={counts['merge_add']} keep={counts['merge_keep']}"
+                + f" retract={counts['merge_retract']} retract_miss={counts['retract_miss']}"
+                + f" ungrounded={counts['ungrounded']}")
     return counts
 
 
@@ -1939,7 +1930,7 @@ _AGG_LINE_MAX = 4000
 
 
 def _places_on() -> bool:
-    return bool(getattr(config, "WIKI_PAGES", False) and getattr(config, "WIKI_PLACES", False))
+    return True
 
 
 def _agg_name(kind: str) -> str:
@@ -2449,8 +2440,6 @@ def learned_lines_for(channel_id: str, names: Any, scene_cast: Any, n_lines: int
     장면을 모르면(scene_cast 비면) 빈 dict. 실패도 빈 dict."""
     out: Dict[str, List[str]] = {}
     try:
-        if not getattr(config, "WIKI_PAGES", False):
-            return out
         if not channel_id or not names or not scene_cast or int(n_lines) <= 0 or int(n_npcs) <= 0:
             return out
         scene_order: Dict[str, int] = {}
@@ -2500,7 +2489,7 @@ def _compile_section_excerpt(section: str, body: str, excerpt_chars: int,
     lines = [ln for ln in body.split("\n") if ln.strip()]
     if not lines:
         return ""
-    if section in _CURRENT_KEYED and getattr(config, "MEMORY_CURRENT", False):
+    if section in _CURRENT_KEYED:
         return _current_excerpt(lines, excerpt_chars)   # [2026-10-27 C85]
     cap_lines = history_links if section == "History" else len(lines)
     kept: List[str] = []
@@ -2524,10 +2513,6 @@ def compile_for(channel_id: str, reader: str, names: Any, *,
     **페이지 단위로 통째 탈락**(절 중간 절단 금지) + `omitted` 계수.
     예외는 전부 삼킨다 -> `{"text": ""}`."""
     try:
-        if not getattr(config, "WIKI_PAGES", False):
-            return _compile_empty()
-        if not getattr(config, "WIKI_COMPILE", False):
-            return _compile_empty()
         prof = (getattr(config, "WIKI_COMPILE_PROFILES", {}) or {}).get(reader)
         if not prof:
             return _compile_empty()
@@ -2631,74 +2616,68 @@ def compile_for(channel_id: str, reader: str, names: Any, *,
         n_direct = len(pages_out)
         direct_chars = used
         n_vec = 0
-        lane_floor = 0
-        if getattr(config, "WIKI_VECTORS", False):
-            lane_floor = int((getattr(config, "WIKI_LANE_FLOOR", {}) or {}).get(reader, 0) or 0)
-            vec_budget = max(lane_floor - used, 0)
-            if total_cap:
-                vec_budget = min(vec_budget, max(total_cap - used, 0))
-            if vec_budget > 0:
+        lane_floor = int((getattr(config, "WIKI_LANE_FLOOR", {}) or {}).get(reader, 0) or 0)
+        vec_budget = max(lane_floor - used, 0)
+        if total_cap:
+            vec_budget = min(vec_budget, max(total_cap - used, 0))
+        if vec_budget > 0:
+            try:
+                import fermentation as _fm_w3b
+                cache = _fm_w3b._wiki_similarity_cache.get(channel_id) or {}
+            except Exception:
+                cache = {}
+            min_score = float(getattr(config, "WIKI_VEC_MIN_SCORE", 0.12))
+            rel_min = float(getattr(config, "MEMORY_LADDER_MIN_REL_SCORE", 0.6))
+            top_pages = int(getattr(config, "WIKI_VEC_TOP_PAGES", 4))
+            page_best: Dict[str, float] = {}
+            sec_scores: Dict[str, Dict[str, float]] = {}
+            for _k, _sc in (cache or {}).items():
                 try:
-                    import fermentation as _fm_w3b
-                    cache = _fm_w3b._wiki_similarity_cache.get(channel_id) or {}
+                    _pid_k, _sec_k, _sc = str(_k[0]), str(_k[1]), float(_sc)
                 except Exception:
-                    cache = {}
-                min_score = float(getattr(config, "WIKI_VEC_MIN_SCORE", 0.12))
-                rel_min = float(getattr(config, "MEMORY_LADDER_MIN_REL_SCORE", 0.6))
-                top_pages = int(getattr(config, "WIKI_VEC_TOP_PAGES", 4))
-                page_best: Dict[str, float] = {}
-                sec_scores: Dict[str, Dict[str, float]] = {}
-                for _k, _sc in (cache or {}).items():
-                    try:
-                        _pid_k, _sec_k, _sc = str(_k[0]), str(_k[1]), float(_sc)
-                    except Exception:
-                        continue
-                    if _sc < min_score or _pid_k in seen:
-                        continue          # 직접 시드와 중복 0
-                    if _sc > page_best.get(_pid_k, -1.0):
-                        page_best[_pid_k] = _sc
-                    _d = sec_scores.setdefault(_pid_k, {})
-                    if _sc > _d.get(_sec_k, -1.0):
-                        _d[_sec_k] = _sc
-                cands = sorted(page_best.items(), key=lambda x: (-x[1], x[0]))
-                _top = cands[0][1] if cands else 0.0
-                for _i, (_pid_k, _sc) in enumerate(cands):
-                    if n_vec >= top_pages:
-                        break
-                    if _i and _sc < _top * rel_min:
-                        break             # 상대 게이트(S3와 같은 규칙)
-                    _pg = get_page(channel_id, _pid_k)
-                    if _pg is None or str(_pg.get("status") or "") == "deleted":
-                        continue
-                    block, n_sec = _render(_pid_k, _pg, sec_scores.get(_pid_k))
-                    if not block:
-                        continue
-                    if (used - direct_chars) + len(block) > vec_budget:
-                        omitted += 1      # 페이지 통째 탈락 (절 중간 절단 금지)
-                        continue
-                    used += len(block) + 2
-                    blocks.append(block)
-                    pages_out.append(str(_pg.get("name", "")))
-                    sec_count += n_sec
-                    seen.add(_pid_k)
-                    n_vec += 1
+                    continue
+                if _sc < min_score or _pid_k in seen:
+                    continue          # 직접 시드와 중복 0
+                if _sc > page_best.get(_pid_k, -1.0):
+                    page_best[_pid_k] = _sc
+                _d = sec_scores.setdefault(_pid_k, {})
+                if _sc > _d.get(_sec_k, -1.0):
+                    _d[_sec_k] = _sc
+            cands = sorted(page_best.items(), key=lambda x: (-x[1], x[0]))
+            _top = cands[0][1] if cands else 0.0
+            for _i, (_pid_k, _sc) in enumerate(cands):
+                if n_vec >= top_pages:
+                    break
+                if _i and _sc < _top * rel_min:
+                    break             # 상대 게이트(S3와 같은 규칙)
+                _pg = get_page(channel_id, _pid_k)
+                if _pg is None or str(_pg.get("status") or "") == "deleted":
+                    continue
+                block, n_sec = _render(_pid_k, _pg, sec_scores.get(_pid_k))
+                if not block:
+                    continue
+                if (used - direct_chars) + len(block) > vec_budget:
+                    omitted += 1      # 페이지 통째 탈락 (절 중간 절단 금지)
+                    continue
+                used += len(block) + 2
+                blocks.append(block)
+                pages_out.append(str(_pg.get("name", "")))
+                sec_count += n_sec
+                seen.add(_pid_k)
+                n_vec += 1
 
         if not blocks:
             return {"text": "", "pages": [], "chars": 0, "omitted": omitted, "sections": 0}
         text = WIKI_COMPILE_HEAD + "\n\n" + "\n\n".join(blocks)
-        _tail = ""
-        if getattr(config, "WIKI_VECTORS", False):
-            _tail = (f" direct={n_direct} vec={n_vec} lane_used={used} floor={lane_floor}")
+        _tail = f" direct={n_direct} vec={n_vec} lane_used={used} floor={lane_floor}"
         logger.info(
             f"[Wiki] compile reader={reader} pages={len(pages_out)} sections={sec_count} "
             f"chars={len(text)} omitted={omitted}" + _tail
         )
-        out = {"text": text, "pages": pages_out, "chars": len(text),
-               "omitted": omitted, "sections": sec_count}
-        if getattr(config, "WIKI_VECTORS", False):
-            out.update({"seeds_direct": n_direct, "seeds_vec": n_vec,
-                        "lane_used": used, "lane_floor": lane_floor})
-        return out
+        return {"text": text, "pages": pages_out, "chars": len(text),
+                "omitted": omitted, "sections": sec_count,
+                "seeds_direct": n_direct, "seeds_vec": n_vec,
+                "lane_used": used, "lane_floor": lane_floor}
     except Exception as e:
         logger.warning(f"[Wiki] compile_for 실패 (무시): {e}")
         return _compile_empty()
@@ -2897,8 +2876,6 @@ def rename_npc_page(channel_id: str, old_name: str, new_name: str,
 #   남은 페이지는 `status` 그대로 둔다(삭제 0 원칙). 필요하면 사람이 아래를 직접 부른다.
 def mark_page_deleted(channel_id: str, kind: str, name: str) -> bool:
     """NPC 삭제 경로 — 페이지는 **남긴다**(status='deleted' 표시만, 삭제 0 원칙)."""
-    if not getattr(config, "WIKI_PAGES", False):
-        return False
     conn = _conn(channel_id)
     if conn is None:
         return False

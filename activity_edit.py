@@ -401,8 +401,7 @@ def _npc_parts(channel_id: str, uid: str, key: str) -> List[Dict[str, Any]]:
         import ooc_edits
         _k = (dm.get_domain(channel_id).get("npc_knowledge") or {}).get(dm._mind(channel_id, key)) or {}
         kn = [str(x) for x in (_k.get("knows") or []) if str(x).strip()]
-        if getattr(config, "MEMORY_CURRENT", False):
-            kn += [x for x in ooc_edits._page_knows(channel_id, key) if x not in kn]
+        kn += [x for x in ooc_edits._page_knows(channel_id, key) if x not in kn]
     except Exception as e:
         logger.debug(f"[Activity] knows skipped: {e}")
     kl = [_edit("", line, None, "npc.knows", {"npc": key},

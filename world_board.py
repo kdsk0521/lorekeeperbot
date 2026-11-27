@@ -572,52 +572,26 @@ def _collect_board_events(channel_id: str, dai: Dict[str, Any]) -> List[Dict[str
 
     # --- Scanner 10: Memory Trigger (filler) ---
     # [2026-10-26 C81] 떡밥 집 = 장부 — 열린 약속 · 사안 중 무대 밖 당사자가 있는 줄 → 그 당사자의 SNS(최근 건드린 순 하나).
-    #   옛 길(F1 떡밥 마지막 하나 · 무대 밖 아무나)은 이미 닫힌 일로도 글을 썼다. 끄면 옛 길.
-    _hooks_home = bool(getattr(config, "HOOKS_LEDGER_HOME", False))
-    if _hooks_home:
-        try:
-            import thread_ledger as _tl_b10
-            _absent_h = _get_absent_npcs(channel_id)
-            if _absent_h:
-                _hc = _tl_b10.hook_candidates(_tl_b10.load_states(channel_id), _absent_h, _tl_b10.now_abs(world))
-                if _hc:
-                    _hst = _hc[0]["thread"]
-                    _hdetail = str(_hst.get("title") or "").strip()
-                    if str(_hst.get("remaining") or "").strip():
-                        _hdetail += f" — 남은 것: {str(_hst.get('remaining')).strip()}"
-                    if _hdetail:
-                        events.append({
-                            "type": "memory_trigger",
-                            "weight": 0.3,
-                            "npc": _hc[0]["party"],
-                            "target_npc": None,
-                            "channel": "sns",
-                            "detail_kr": _hdetail,
-                            "tag": f"thread_hook:{_hst.get('id')}",
-                            "thread_hook": _hst.get("id"),
-                        })
-        except Exception:
-            pass
     try:
-        # [2026-07-02] 발효는 domain 루트에 저장 — ai_session_memory 읽기는 영구 빈손(Scanner 10 사망)이었음
-        triggers = ([] if _hooks_home else
-                    domain_manager.get_domain(channel_id).get("active_memory_triggers", []))
-        if isinstance(triggers, list) and triggers:
-            # 부재 NPC 중 하나를 랜덤 선정
-            absent = _get_absent_npcs(channel_id)
-            if absent:
-                import random
-                chosen_npc = random.choice(absent)
-                chosen_trigger = triggers[-1] if isinstance(triggers[-1], str) else ""
-                if chosen_trigger:
+        import thread_ledger as _tl_b10
+        _absent_h = _get_absent_npcs(channel_id)
+        if _absent_h:
+            _hc = _tl_b10.hook_candidates(_tl_b10.load_states(channel_id), _absent_h, _tl_b10.now_abs(world))
+            if _hc:
+                _hst = _hc[0]["thread"]
+                _hdetail = str(_hst.get("title") or "").strip()
+                if str(_hst.get("remaining") or "").strip():
+                    _hdetail += f" — 남은 것: {str(_hst.get('remaining')).strip()}"
+                if _hdetail:
                     events.append({
                         "type": "memory_trigger",
                         "weight": 0.3,
-                        "npc": chosen_npc,
+                        "npc": _hc[0]["party"],
                         "target_npc": None,
                         "channel": "sns",
-                        "detail_kr": chosen_trigger,
-                        "tag": f"memory:{chosen_trigger[:20]}",
+                        "detail_kr": _hdetail,
+                        "tag": f"thread_hook:{_hst.get('id')}",
+                        "thread_hook": _hst.get("id"),
                     })
     except Exception:
         pass
@@ -1265,26 +1239,24 @@ def record_handout(channel_id: str, record: Optional[Dict[str, Any]], turn: Opti
         logger.debug(f"[HandoutRecord] time meta skip: {e}")
     if turn is None:
         turn = t_now
-    if getattr(config, "HANDOUT_LOG_RAW", True):
-        try:
-            if domain_manager.append_history_log(
-                    channel_id, HANDOUT_ROLE, f"{record.get('head') or ''}\n{record['body']}".strip(),
-                    message_id=record.get("message_id")):
-                out["log"] = 1
-        except Exception as e:
-            logger.debug(f"[HandoutRecord] log skip: {e}")
-    if getattr(config, "HANDOUT_WIKI_LINK", True):
-        try:
-            import wiki_store as _ws
-            _t = int(turn) if isinstance(turn, int) and turn > 0 else None
-            stamp = _ws._event_stamp(channel_id, [{"game_time": gt, "turn": _t}] if gt or _t else [], _t)
-            for pid, rel in _handout_wiki_targets(channel_id, record):
-                res = _ws.append_play_item(channel_id, pid, "History", _handout_wiki_line(record, rel, stamp),
-                                           src_turn=_t, turn=_t, reason="handout")
-                if isinstance(res, dict) and res.get("ok") and not res.get("dup"):
-                    out["wiki"] += 1
-        except Exception as e:
-            logger.debug(f"[HandoutRecord] wiki skip: {e}")
+    try:
+        if domain_manager.append_history_log(
+                channel_id, HANDOUT_ROLE, f"{record.get('head') or ''}\n{record['body']}".strip(),
+                message_id=record.get("message_id")):
+            out["log"] = 1
+    except Exception as e:
+        logger.debug(f"[HandoutRecord] log skip: {e}")
+    try:
+        import wiki_store as _ws
+        _t = int(turn) if isinstance(turn, int) and turn > 0 else None
+        stamp = _ws._event_stamp(channel_id, [{"game_time": gt, "turn": _t}] if gt or _t else [], _t)
+        for pid, rel in _handout_wiki_targets(channel_id, record):
+            res = _ws.append_play_item(channel_id, pid, "History", _handout_wiki_line(record, rel, stamp),
+                                       src_turn=_t, turn=_t, reason="handout")
+            if isinstance(res, dict) and res.get("ok") and not res.get("dup"):
+                out["wiki"] += 1
+    except Exception as e:
+        logger.debug(f"[HandoutRecord] wiki skip: {e}")
     logger.info("[HandoutRecord] log=%d wiki=%d public=%s", out["log"], out["wiki"], record.get("public"))
     return out
 
@@ -1925,9 +1897,9 @@ async def _build_event_prompt(
     #   자리는 **이벤트 앞** — 자료(공적 세계 지식)가 먼저 서고 이번 사건이 뒤에 온다
     #   (openai 3분할 조립의 자료→THIS TURN 순서와 같은 이치). 없으면 통째로 빠진다.
     # [2026-10-17 C46 W2~W5] 도착물(산문 앞) 길은 렌더와 같은 세계를 본다 — 자료 존 슬롯 + 렌더가 고른 로어(비밀 걷음)
-    #   + 사건 검색 로어(자르지 않음) + 원문 발췌. ref 가 없거나(도착물 밖 경로) 플래그가 꺼지면 옛 재료(발췌 2×400).
+    #   + 사건 검색 로어(자르지 않음) + 원문 발췌. ref 가 없으면(도착물 밖 경로) 옛 재료(발췌 2×400).
     record_block = raw_block = ""
-    if isinstance(ref, dict) and bool(getattr(config, "HANDOUT_WORLD_REF", True)):
+    if isinstance(ref, dict):
         _names = _event_names(channel_id, event)
         _pcs = list(ref.get("pc_names") or []) if channel_type == "message" else []
         _q = _event_query(event, _names, _pcs)

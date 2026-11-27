@@ -316,11 +316,6 @@ TRPG 세션 기록의 한 구간을 압축하는 기록자. 사건을 압축하�
 """
 
 
-def ferment_v5_on() -> bool:
-    """[2026-10-27 C83] F1 V5 손잡이 — 떡밥 집이 장부일 때만(V5 는 memory_triggers 를 안 낸다)."""
-    return bool(getattr(_cfg, "FERMENT_PROMPT_V5", False) and getattr(_cfg, "HOOKS_LEDGER_HOME", False))
-
-
 DEEP_COMPRESS_PROMPT = """
 # Deep Memory Crystallization Protocol (V3)
 
@@ -564,7 +559,6 @@ def _collect_chunk_entities(
 
     counts: Dict[str, int] = {}
     first_seen: Dict[str, int] = {}
-    _w5_extra = bool(getattr(_cfg, "WIKI_PLACES", False))
     for rec in turn_log:
         if not isinstance(rec, dict):
             continue
@@ -579,7 +573,7 @@ def _collect_chunk_entities(
             first_seen.setdefault(name, len(first_seen))
         # [2026-09-14 W5] 장소·세력(`extra`)도 같은 빈도 목록에 합류 — 반환 형태·상한은 불변.
         #   `first_seen`을 인물 전부 뒤(+1,000,000)로 밀어 **동률이면 인물이 앞**에 온다.
-        for raw in ((rec.get("extra") or []) if _w5_extra else []):
+        for raw in (rec.get("extra") or []):
             name = str(raw).strip()
             if not name:
                 continue
@@ -772,10 +766,6 @@ def should_compress_to_deep(session_data: Dict[str, Any]) -> bool:
 #   자르는 자리 = 턴 경계(GM 산문 바로 뒤), 되도록 장면 경계(장소 바뀜 · 작중 시간 건너뜀). 콜 0.
 # =========================================================
 
-def ferment_trigger_v2_on() -> bool:
-    return bool(getattr(_cfg, "FERMENT_TRIGGER_V2", False))
-
-
 def _is_prose(m: Any) -> bool:
     return isinstance(m, dict) and str(m.get("role") or "") == "Model"
 
@@ -956,10 +946,8 @@ def gc_low_importance_fresh(
 
 def _build_arc_digest(channel_id: str, start_turn: int, end_turn: int) -> str:
     """[V10 적립 활용] 청크 턴범위의 감정/태도/페이즈 호(弧)를 영어 텔레그래픽으로.
-    콜 0(순수 코드). echo-safe(영어/기호). 플래그 OFF·데이터 없음·범위 무효 → '' (무동작)."""
+    콜 0(순수 코드). echo-safe(영어/기호). 데이터 없음·범위 무효 → '' (무동작)."""
     try:
-        if not getattr(config, "V10_ARC_DIGEST_FERMENT", False):
-            return ""
         if not channel_id:
             return ""
         s, e = int(start_turn or 0), int(end_turn or 0)
@@ -1125,17 +1113,12 @@ def _build_wiki_notes(channel_id: str, names: List[str]) -> List[Dict[str, Any]]
     """
     if not channel_id or not names:
         return []
-    if not (getattr(_cfg, "WIKI_PAGES", False) and getattr(_cfg, "WIKI_PATCHES", False)):
-        return []
     notes: List[Dict[str, Any]] = []
     try:
         import wiki_store
         max_pages = int(getattr(_cfg, "WIKI_PATCH_MAX_PAGES", 6))
         note_chars = int(getattr(_cfg, "WIKI_PATCH_NOTE_CHARS", 1500))
-        # [2026-09-14 W5] kind 순회 `character → location → faction`(첫 해결 kind).
-        #   W5 OFF면 종전대로 character만 본다(노트 바이트 동일 — `kind` 키도 안 붙는다).
-        _w5 = bool(getattr(_cfg, "WIKI_PLACES", False))
-        _kinds = ("character", "location", "faction") if _w5 else ("character",)
+        _kinds = ("character", "location", "faction")
         try:
             import vessel as _vs_n
         except Exception:
@@ -1157,10 +1140,9 @@ def _build_wiki_notes(channel_id: str, names: List[str]) -> List[Dict[str, Any]]
             if not pid:
                 # 페이지가 없어도 **모음 줄에 있는 이름**은 패치를 받을 수 있게 노트를 준다.
                 #   내용은 버려지고 계수만 오른다(wiki_store.apply_patches 게이트 ①).
-                if _w5:
-                    _agg = _w5_aggregate_kind(channel_id, name)
-                    if _agg:
-                        notes.append({"page": name, "kind": _agg, "aggregate": True, "sections": {}})
+                _agg = _w5_aggregate_kind(channel_id, name)
+                if _agg:
+                    notes.append({"page": name, "kind": _agg, "aggregate": True, "sections": {}})
                 continue
             secs: Dict[str, Any] = {}
             for row in wiki_store.get_sections(channel_id, pid, owner="play"):
@@ -1168,10 +1150,7 @@ def _build_wiki_notes(channel_id: str, names: List[str]) -> List[Dict[str, Any]]
                     "hash": row.get("hash") or "",
                     "body": (row.get("body") or "")[:note_chars],
                 }
-            note = {"page": name, "page_id": pid, "sections": secs}
-            if _w5:
-                note["kind"] = knd
-            notes.append(note)
+            notes.append({"page": name, "page_id": pid, "sections": secs, "kind": knd})
     except Exception as e:
         logger.warning(f"[Wiki] notes 수집 실패(무시): {e}")
         return []
@@ -1211,26 +1190,17 @@ async def compress_fresh_to_fermented(
     # 인덱스 기반 포맷
     history_text = format_history_indexed(to_summarize)
 
-    _v5 = ferment_v5_on()   # [2026-10-27 C83]
-    _base = FERMENT_PROMPT_V5 if _v5 else FERMENT_PROMPT_V4
-    system_instruction = _base
-    if getattr(_cfg, "V10_HISTORY_EVIDENCE", False):
-        # [2026-09-13 S0] 결합만 — 원문 상수는 무수정.
-        system_instruction = _base + FERMENT_PROMPT_EVIDENCE_ADDENDUM
-    if getattr(_cfg, "WIKI_PATCHES", False) and wiki_notes:
-        # [2026-09-14 W2] 결합만 — 원문 상수는 무수정. 노트가 없으면 블록 자체가 없다.
-        _wiki_add = FERMENT_PROMPT_WIKI_PATCH_ADDENDUM
-        if getattr(_cfg, "WIKI_PLACES", False):
-            _wiki_add = _wiki_add + FERMENT_PROMPT_WIKI_KIND_ADDENDUM
-        if getattr(_cfg, "MEMORY_LINEAGE", False):
-            # [2026-09-14 S5b] 결합만 — 원문 상수(W2 부록)는 무수정.
-            # [2026-09-24 감사 §5-2 #28 — 코드 우선] 가산 병합(WIKI_OBSERVED_ADDITIVE)이 켜져 있으면 코드가 옛 문장을
-            #   보존한다(`wiki_store._merge_observed`: 새 문장 + 안 쓴 옛 문장). 그런데 W2 부록의 "기존 본문을 받아 다시
-            #   쓴다"가 LINEAGE 부록의 "새로 확립된 사실만"과 같이 붙어, 모델이 옛 문장을 환언해 다시 쓰면 환언본과
-            #   원문이 둘 다 남았다(중복). 가산 모드에선 그 한 구절만 뺀다(원문 상수는 무수정 — 결합 때 치환).
-            if getattr(_cfg, "WIKI_OBSERVED_ADDITIVE", False):
-                _wiki_add = _wiki_add.replace(" 기존 본문을 받아 다시 쓴다(4,000자 이내).", "")
-            _wiki_add = _wiki_add + FERMENT_PROMPT_LINEAGE_ADDENDUM + FERMENT_PROMPT_NOWBEFORE_ADDENDUM   # [2026-10-16 C45 R1]
+    # [2026-10-27 C83 / 2026-09-13 S0] F1 V5 + 근거 부록 결합
+    system_instruction = FERMENT_PROMPT_V5 + FERMENT_PROMPT_EVIDENCE_ADDENDUM
+    if wiki_notes:
+        # [2026-09-14 W2·W5] 결합만 — 원문 상수는 무수정. 노트가 없으면 블록 자체가 없다.
+        # [2026-09-24 감사 §5-2 #28 — 코드 우선] Observed 가산 병합 상시 활성 → "다시 쓴다" 구절 제거.
+        _wiki_add = (
+            (FERMENT_PROMPT_WIKI_PATCH_ADDENDUM + FERMENT_PROMPT_WIKI_KIND_ADDENDUM)
+            .replace(" 기존 본문을 받아 다시 쓴다(4,000자 이내).", "")
+            + FERMENT_PROMPT_LINEAGE_ADDENDUM
+            + FERMENT_PROMPT_NOWBEFORE_ADDENDUM   # [2026-10-16 C45 R1]
+        )
         system_instruction = (
             system_instruction + _wiki_add
             + "\n# Wiki Notes (play sections of pages involved; hash = current version)\n"
@@ -1287,9 +1257,7 @@ async def compress_fresh_to_fermented(
 
     # [2026-10-27 C83] V5 지시 — 옛 줄의 "psychological impact"(스키마에 칸 없음) · "memory triggers"(장부 몫)를 뺐다.
     _directive = ("Record this TRPG session segment: compress the events, keep the significant dialogue verbatim,\n"
-                  "and observe the arc of the whole segment.\n") if _v5 else (
-                  "Analyze this TRPG session segment. Extract events, preserve significant dialogues verbatim,\n"
-                  "analyze psychological impact, and identify memory triggers.\n")
+                  "and observe the arc of the whole segment.\n")
     user_prompt = f"""# Session Logs (Indexed)
 {history_text}
 {narrative_hint}
@@ -1308,8 +1276,7 @@ async def compress_fresh_to_fermented(
         config = types.GenerateContentConfig(
             system_instruction=f"{_tr.ANALYSIS_FRAME}\n\n{system_instruction}",
             temperature=0.3,
-            # [2026-10-27 C86] 켜면 출력 상한을 푼다(FERMENT_MAX_OUTPUT_TOKENS) — 한 번에 삭히는 양이 6~n-12 로 오간다. 끄면 옛 8192.
-            max_output_tokens=(int(getattr(_cfg, "FERMENT_MAX_OUTPUT_TOKENS", 32768)) if ferment_trigger_v2_on() else 8192),
+            max_output_tokens=int(getattr(_cfg, "FERMENT_MAX_OUTPUT_TOKENS", 32768)),
             response_mime_type="application/json",
             safety_settings=_SAFETY_SETTINGS,
         )
@@ -1475,8 +1442,7 @@ def _ground_ferment_blocks(blocks, source_entries) -> Dict[str, Any]:
     kept = dropped = 0
     reasons = {"no_match": 0, "len": 0, "over_cap": 0, "not_important": 0}
     dlg_lines = dlg_verbatim = 0
-    # [2026-09-14 S5b E12] 판정 결과 표시(삭제 0). 플래그 OFF면 키도 계수도 안 생긴다.
-    _lineage = bool(getattr(config, "MEMORY_LINEAGE", False))
+    # [2026-09-14 S5b E12] 판정 결과 표시(삭제 0).
     ungrounded = spread = 0
     temporal_dist = Counter()
     certainty_dist = Counter()
@@ -1538,7 +1504,7 @@ def _ground_ferment_blocks(blocks, source_entries) -> Dict[str, Any]:
             blk["evidence"] = grounded
             # [2026-09-14 S5b E12] 인용을 냈는데 하나도 못 댄 블록만 False.
             #   evidence 자체가 없으면 키 생략(판정 불가 != 미검증).
-            if _lineage and raw_ev:
+            if raw_ev:
                 blk["grounded"] = bool(grounded)
                 if not grounded:
                     ungrounded += 1
@@ -1566,7 +1532,7 @@ def _ground_ferment_blocks(blocks, source_entries) -> Dict[str, Any]:
     # [2026-09-14 S5b E12] 전파 1 — 같은 발효 결과 안에서 1회 폐포(단방향, 순환 없음).
     #   미검증 블록의 이름 집합을 **정확히 포함**하고 자기 인용이 없는(판정 불가) 블록만 전염.
     #   자기 인용이 있는 블록(grounded 키 보유)은 이웃이 틀려도 산다.
-    if _lineage and ungrounded:
+    if ungrounded:
         _bad = [_blk_entity_set(b) for b in (blocks or [])
                 if isinstance(b, dict) and b.get("grounded") is False]
         _bad = [x for x in _bad if x]
@@ -1595,9 +1561,7 @@ def _ground_ferment_blocks(blocks, source_entries) -> Dict[str, Any]:
 def _mark_ungrounded_patches(patches, blocks) -> int:
     """[2026-09-14 S5b E12] 미검증 블록에서 나온 page_patch의 `content` 머리에 표시.
 
-    거부·삭제는 없다 — 표시만 붙여 그대로 적용한다. 플래그 OFF면 무동작(0)."""
-    if not getattr(config, "MEMORY_LINEAGE", False):
-        return 0
+    거부·삭제는 없다 — 표시만 붙여 그대로 적용한다."""
     if not isinstance(patches, list) or not patches:
         return 0
     blks = [b for b in (blocks or []) if isinstance(b, dict)]
@@ -1772,19 +1736,15 @@ def _normalize_ferment_result(
         except Exception:
             pass  # 캡처 실패는 graceful — 옛 entry처럼 빈 값 유지
 
-    # [2026-09-14 W2] F1이 낸 페이지 절 패치. 플래그 OFF면 키 자체가 안 생긴다
-    # (엔트리·결과 dict 모두 종전과 동형). 여기선 **모양만** 정규화하고 게이트는
-    # wiki_store.apply_patches가 진다(적용 자리 = auto_ferment, 계약 밖 = 행).
-    if getattr(config, "WIKI_PATCHES", False):
-        _pp = data.get("page_patches")
-        if not isinstance(_pp, list):
-            _pp = []
-        result["page_patches"] = [p for p in _pp if isinstance(p, dict)]
+    # [2026-09-14 W2] F1이 낸 페이지 절 패치 (상시 활성). 모양만 정규화, 게이트는 wiki_store.apply_patches.
+    _pp = data.get("page_patches")
+    if not isinstance(_pp, list):
+        _pp = []
+    result["page_patches"] = [p for p in _pp if isinstance(p, dict)]
 
-    # [2026-09-13 S0] 발효 인용 게이트. OFF거나 원문이 없으면 이 블록 전체가 무동작
-    # (엔트리·로그 바이트 단위로 종전과 동일).
+    # [2026-09-13 S0] 발효 인용 게이트. 원문이 없으면 이 블록 전체가 무동작.
     try:
-        if getattr(config, "V10_HISTORY_EVIDENCE", False) and source_entries:
+        if source_entries:
             receipt = _ground_ferment_blocks(result["compressed_blocks"], source_entries)
             result["_grounding"] = receipt
             # [2026-09-14 S5b E12] 전파 2 — 미검증 블록에서 나온 페이지 패치에 표시만 붙인다.
@@ -1800,9 +1760,8 @@ def _normalize_ferment_result(
                 f"no_match={_r['no_match']} len={_r['len']} over_cap={_r['over_cap']} "
                 f"dlg_verbatim={receipt['dlg_verbatim']}/{receipt['dlg_lines']} "
                 f"temporal={_t} certainty={_c}"
-                + (f" ungrounded={receipt['ungrounded']} spread={receipt['spread']}"
-                   f" marked={receipt.get('ungrounded_marked', 0)}"
-                   if getattr(config, "MEMORY_LINEAGE", False) else "")
+                f" ungrounded={receipt['ungrounded']} spread={receipt['spread']}"
+                f" marked={receipt.get('ungrounded_marked', 0)}"
             )
     except Exception as _ge:
         logger.warning(f"[Evidence] F1 gate 실패(무시): {_ge}")
@@ -1847,10 +1806,6 @@ async def compress_fermented_to_deep(
     all_dialogues = []
     # [2026-09-13 S2 F2] 원문 승격 — S0가 남긴 evidence/dialogue_verbatim을 모아
     #   deep 압축 입에 "글자 그대로 쓸 수 있는 줄" 목록으로 올린다. 새 콜 0(입력 줄만 추가).
-    #   주의: 이 함수는 아래에서 `config` 이름을 지역 변수로 재사용(L~1356 GenerateContentConfig)
-    #   하므로 모듈 config를 직접 참조하면 UnboundLocalError. 별칭으로 읽는다.
-    import config as _cfg
-    _evid_on = bool(getattr(_cfg, "V10_HISTORY_EVIDENCE", False))
     verbatim_pool = []
     _vp_seen = set()
 
@@ -1883,23 +1838,22 @@ async def compress_fermented_to_deep(
                         "speaker": d.get("speaker", "Unknown"),
                         "lines": d.get("lines", [])
                     })
-                if _evid_on:
-                    # ① S0 게이트를 통과한 evidence(원문 substring 확정)
-                    for _ev in (block.get("evidence") or []):
-                        if isinstance(_ev, dict):
-                            _vp_add(_ev.get("text"), _ev.get("role"), _ev.get("game_time"))
-                    # ② dialogue_verbatim True인 대사 줄만(환언 줄은 안 올린다)
-                    _grid = block.get("dialogue_verbatim")
-                    if isinstance(_grid, list):
-                        for _j, _d in enumerate(dialogues):
-                            _row = _grid[_j] if _j < len(_grid) else None
-                            if not isinstance(_row, list):
-                                continue
-                            _lines = (_d.get("lines") or []) if isinstance(_d, dict) else []
-                            _spk = _d.get("speaker", "Unknown") if isinstance(_d, dict) else "Unknown"
-                            for _k, _ln in enumerate(_lines):
-                                if _k < len(_row) and _row[_k]:
-                                    _vp_add(_ln, _spk, None)
+                # ① S0 게이트를 통과한 evidence(원문 substring 확정)
+                for _ev in (block.get("evidence") or []):
+                    if isinstance(_ev, dict):
+                        _vp_add(_ev.get("text"), _ev.get("role"), _ev.get("game_time"))
+                # ② dialogue_verbatim True인 대사 줄만(환언 줄은 안 올린다)
+                _grid = block.get("dialogue_verbatim")
+                if isinstance(_grid, list):
+                    for _j, _d in enumerate(dialogues):
+                        _row = _grid[_j] if _j < len(_grid) else None
+                        if not isinstance(_row, list):
+                            continue
+                        _lines = (_d.get("lines") or []) if isinstance(_d, dict) else []
+                        _spk = _d.get("speaker", "Unknown") if isinstance(_d, dict) else "Unknown"
+                        for _k, _ln in enumerate(_lines):
+                            if _k < len(_row) and _row[_k]:
+                                _vp_add(_ln, _spk, None)
         
         all_triggers.extend(triggers)
         
@@ -1936,7 +1890,7 @@ async def compress_fermented_to_deep(
         context_part += f"# Important Dialogues to Crystallize\n{json.dumps(all_dialogues[:10], ensure_ascii=False, indent=2)}\n\n---\n\n"
     
     # [2026-09-13 S2 F2] 원문 그대로 쓸 수 있는 줄 — 영구층(deep)까지 원문을 끌고 올라간다.
-    if _evid_on and verbatim_pool:
+    if verbatim_pool:
         context_part += (
             "# Verbatim Evidence (exact source lines; prefer these for crystallized_dialogues, unchanged)\n"
             f"{json.dumps(verbatim_pool, ensure_ascii=False, indent=2)}\n\n---\n\n"
@@ -1962,7 +1916,7 @@ Important:
 - Carry forward unresolved memory_triggers
 - Track character milestones and world state changes
 """
-    if _evid_on and verbatim_pool:
+    if verbatim_pool:
         user_prompt += ("- For crystallized_dialogues, copy a line from Verbatim Evidence "
                         "exactly when one fits; do not rewrite it.\n")
     # [2026-10-10 기록 정정] 합칠 요약에 걸린 정정(R7) — 딥 기억이 옛 사실을 굳히지 않게.
@@ -2010,7 +1964,7 @@ Important:
                 data = json.loads(clean_json)
 
                 # 정규화
-                result = _normalize_deep_result(data, verbatim_pool if _evid_on else None)
+                result = _normalize_deep_result(data, verbatim_pool)
                 logger.info(f"[Fermentation V4] DEEP 압축 완료: {len(fermented_list)}개 → {len(result.get('deep_narrative', ''))}자")
                 return result
 
@@ -2019,7 +1973,7 @@ Important:
                 repaired = _repair_truncated_json(clean_json)
                 if repaired:
                     logger.info("[Fermentation V4] DEEP JSON repair succeeded")
-                    return _normalize_deep_result(repaired, verbatim_pool if _evid_on else None)
+                    return _normalize_deep_result(repaired, verbatim_pool)
                 logger.error("[Fermentation V4] DEEP JSON repair failed, returning degraded stub")
                 # [2026-08-01] `_parse_failed` — 호출부 _suspect 판정은 길이 휴리스틱이라
                 # 원문 조각이 기존 deep와 비슷한 길이면 그냥 통과해 덮어쓴다. 명시 플래그로 승격.
@@ -2116,30 +2070,18 @@ def build_ferment_input(domain: Dict[str, Any], channel_id: str) -> Dict[str, An
     snap["participants"] = copy.deepcopy(domain.get("participants", {}))
     snap["channel_id_ref"] = domain.get("channel_id_ref")
     snap["_ferment_snapshot_turn_index"] = int((domain.get("world_state") or {}).get("turn_index", 0) or 0)
-    # [2026-09-24 감사] 행이 정본일 때(READ_FROM_SQLITE)는 게터의 "행 None → JSON 잔여 키" 폴백을 타지 않는다.
-    #   P4 STRIP 이후 그 키는 늘 없어 폴백 = [] / "" 인데, 그 빈 값을 정본으로 착각한 채 FRESH 발효가 겹치면
-    #   apply → sync_fermented(DELETE 후 INSERT)가 기존 fermented 전부를 새 1건으로 덮는다(장기기억 유실).
+    # [2026-09-24 감사] 행이 정본이므로 게터의 "행 None → JSON 잔여 키" 폴백을 타지 않는다.
     #   행을 직접 읽고 실패(None/예외)면 **이번 발효를 멈춘다** — 호출자(background_fermentation_task)가
     #   예외를 잡아 로그만 남기고, 원본(history·행)은 무접촉이라 다음 턴에 그대로 재시도된다.
-    if getattr(config, "V10_HISTORY_READ_FROM_SQLITE", False):
-        import sqlite_store as _ss
-        _rows = _ss.read_fermented(channel_id)
-        _deep = _ss.read_deep(channel_id)
-        if _rows is None or _deep is None:
-            raise RuntimeError(f"[V10] ferment input row read failed (fermented={_rows is not None} "
-                               f"deep={_deep is not None}) — 발효 중단, 다음 턴 재시도 ({channel_id})")
-        snap["fermented_history"] = copy.deepcopy(_rows)
-        snap["deep_memory"] = _deep.get("narrative") or ""
-        snap["deep_memory_data"] = copy.deepcopy(_deep.get("data") or {})
-        return snap
-    try:
-        import domain_manager as _dm
-        snap["fermented_history"] = copy.deepcopy(_dm.get_fermented_history(channel_id))
-        _nar, _data = _dm.get_deep_memory(channel_id)
-        snap["deep_memory"] = _nar
-        snap["deep_memory_data"] = copy.deepcopy(_data)
-    except Exception as _e:
-        logger.warning(f"[V10] ferment input read-through 실패, JSON 사본 유지: {_e}")
+    import sqlite_store as _ss
+    _rows = _ss.read_fermented(channel_id)
+    _deep = _ss.read_deep(channel_id)
+    if _rows is None or _deep is None:
+        raise RuntimeError(f"[V10] ferment input row read failed (fermented={_rows is not None} "
+                           f"deep={_deep is not None}) — 발효 중단, 다음 턴 재시도 ({channel_id})")
+    snap["fermented_history"] = copy.deepcopy(_rows)
+    snap["deep_memory"] = _deep.get("narrative") or ""
+    snap["deep_memory_data"] = copy.deepcopy(_deep.get("data") or {})
     return snap
 
 
@@ -2203,8 +2145,6 @@ async def auto_ferment(
                        "use extract_ferment_result + domain_manager.apply_ferment_result")
 
     changes_made = False
-    # [2026-10-26 C80] 기억층 v2 — DEEP 압축 · 엔트리 비우기 · 자동 연대기 · 메모리 GC 대신 장 갈래 + 루트 떡밥 창.
-    _v2 = bool(getattr(config, "MEMORY_LAYERS_V2", False))
     _fresh_added = False
     
     if "fermented_history" not in session_data:
@@ -2227,14 +2167,6 @@ async def auto_ferment(
         session_data["active_memory_triggers"] = []
     
     ch_id = channel_id or session_data.get("channel_id_ref", "unknown")
-
-    # =========================================================
-    # Sprint 4: 중요도 GC (발효 전 저중요도 Fresh 정리)
-    # =========================================================
-    # [2026-10-27 C86] 켜면 GC 를 안 부른다 — history 가 60턴(FRESH_TTL_TURNS)에 닿을 수 없어 한 번도 안 돌던 코드.
-    gc_removed = 0 if ferment_trigger_v2_on() else gc_low_importance_fresh(session_data, channel_id=ch_id)
-    if gc_removed > 0:
-        changes_made = True
 
     # Sprint 4: NarrativeTracker 상태 로드 (함수 인자로 전달 — 스레드 안전)
     _nt_state_for_ferment = {}
@@ -2278,47 +2210,36 @@ async def auto_ferment(
     # =========================================================
     # FRESH → FERMENTED 발효 체크
     # =========================================================
-    # [2026-10-27 C86] 삭힐 양 = ferment_cut(턴 경계 · 장면 경계 · 글자 상한). 끄면 옛 규칙(24 넘으면 앞 12, 중요도 유예).
-    if ferment_trigger_v2_on():
-        try:
-            _cut = ferment_cut(session_data.get("history") or [], _nt_state_for_ferment)
-        except Exception as _e_cut:   # 망가진 상태 한 줄이 발효를 통째로 막지 않게 — 옛 개수 규칙으로
-            logger.warning("[Fermentation] ferment_cut 실패 — 옛 개수 규칙: %s", _e_cut)
-            _n_h = len(session_data.get("history") or [])
-            _cut = FERMENT_CHUNK_SIZE if _n_h > int(getattr(_cfg, "UNFERMENTED_MAX", 24)) else 0
-    else:
-        _cut = FERMENT_CHUNK_SIZE if should_ferment_fresh(session_data, channel_id=ch_id) else 0
+    # [2026-10-27 C86] 삭힐 양 = ferment_cut(턴 경계 · 장면 경계 · 글자 상한).
+    try:
+        _cut = ferment_cut(session_data.get("history") or [], _nt_state_for_ferment)
+    except Exception as _e_cut:   # 망가진 상태 한 줄이 발효를 통째로 막지 않게 — 옛 개수 규칙으로
+        logger.warning("[Fermentation] ferment_cut 실패 — 옛 개수 규칙: %s", _e_cut)
+        _n_h = len(session_data.get("history") or [])
+        _cut = FERMENT_CHUNK_SIZE if _n_h > int(getattr(_cfg, "UNFERMENTED_MAX", 24)) else 0
     if _cut > 0:
         logger.info("[Fermentation V4] FRESH 발효 시작...")
 
         history = session_data["history"]
 
-        # [2026-09-14 W2] 엔티티 도장을 **콜 앞으로** 당긴다(같은 함수·같은 인자, 순수 계측).
-        # 이유: F1 입력에 그 인물 페이지의 play 절 노트를 실어야 하기 때문(설계 §4 existingNotes).
-        # 엔트리 조립(아래)도 이 값을 그대로 재사용한다 — 계산은 한 번.
         _to_summarize_pre = history[:_cut]
-        # [C86] 켜면 턴 범위(엔티티 · turn_start/end)는 GM 산문 도장으로 — 늦게 도장 찍힌 입력이 앞 턴으로 한 칸 새지 않게
-        _range_msgs = ([m for m in _to_summarize_pre if _is_prose(m)] or _to_summarize_pre) if ferment_trigger_v2_on() \
-            else _to_summarize_pre
+        # [C86] 턴 범위(엔티티 · turn_start/end)는 GM 산문 도장으로 — 늦게 도장 찍힌 입력이 앞 턴으로 한 칸 새지 않게
+        _range_msgs = [m for m in _to_summarize_pre if _is_prose(m)] or _to_summarize_pre
         _chunk_entities = []
         try:
             _chunk_entities = _collect_chunk_entities(_nt_state_for_ferment, _range_msgs)
         except Exception:
             _chunk_entities = []
-        _wiki_notes = _build_wiki_notes(ch_id, _chunk_entities)
-        # [2026-10-27 C82] 성장발효가 페이지를 쓰면 F1 은 page_patches 를 내려놓는다 — 노트가 비면 WIKI_PATCH · 계보 · NOWBEFORE
-        #   부록도, apply_patches 도 안 붙는다(셋 다 노트 유무로 갈린다). 끄면(C81) 그대로.
-        if getattr(config, "GROWTH_FERMENT", False) and getattr(config, "MEMORY_LAYERS_V2", False):
-            _wiki_notes = []
 
+        # [2026-10-27 C82] 페이지 성장은 성장발효(run_growth) 전담 → F1은 wiki_notes=[] (page_patches 미사용).
         result_data = await compress_fresh_to_fermented(
             client, model_id,
             history[:_cut],
-            chunk_size=_cut,   # [C86] 청크가 12가 아닐 수 있다 — 안에서 12로 다시 자르지 않게(끄면 12 = 종전 기본값)
+            chunk_size=_cut,
             use_v3=True,
             nt_state=_nt_state_for_ferment,
             channel_id=ch_id,  # Bug 2a (2026-05-20): emotion_at_save 캡처용
-            wiki_notes=_wiki_notes,
+            wiki_notes=[],
         )
         
         # [2026-08-01] 파싱 실패 가드 — DEEP(아래 _suspect)과 대칭.
@@ -2387,12 +2308,6 @@ async def auto_ferment(
             # 옛 엔트리엔 이 키가 없다 → 회상 쪽에서 no-op 폴백.
             _gt_first, _gt_last = _extract_game_time_bounds(_to_summarize)
 
-            # [2026-08-11 엔티티 회상 채널] 이 구간에 얽힌 인물 도장.
-            # 여기(auto_ferment)에 두는 이유: _normalize_ferment_result는 **LLM 출력** 정규화
-            # 자리다. 이 값은 turn_log를 코드가 센 계측이므로 생산 주체 라벨이 갈린다.
-            # 도장 불가(턴 번호 없는 legacy 청크)면 키 자체를 안 만든다 — 옛 엔트리와 동형.
-            # [2026-09-14 W2] 계산 자리는 콜 앞으로 이동(위 `_chunk_entities`). 값·의미 동일.
-
             # V4 포맷으로 저장
             fermented_entry = {
                 "timestamp": get_timestamp(),
@@ -2407,7 +2322,7 @@ async def auto_ferment(
                 "to_msg_id": _to_msg_id,
             }
             # [2026-10-16 C45 R4] 턴 범위 도장 — Slot 9 머리 `[… · T12~T18]`. 턴 도장 없는 legacy 청크면 키를 안 만든다.
-            _tr_turns = [int(m.get("turn")) for m in ((_range_msgs if ferment_trigger_v2_on() else _to_summarize) or [])
+            _tr_turns = [int(m.get("turn")) for m in (_range_msgs or [])
                          if isinstance(m, dict) and isinstance(m.get("turn"), int) and int(m.get("turn")) > 0]
             if _tr_turns:
                 fermented_entry["turn_start"] = min(_tr_turns)
@@ -2417,39 +2332,9 @@ async def auto_ferment(
                 fermented_entry["entities"] = _chunk_entities
             _grounding = result_data.get("_grounding")
             if _grounding:
-                # [2026-09-13 S0] 인용 게이트 영수증. 플래그 OFF면 키 자체가 없다(entities와 같은 규약).
                 fermented_entry["grounding"] = _grounding
             session_data["fermented_history"].append(fermented_entry)
             _fresh_added = True
-
-            # [2026-09-14 W2] 페이지 절 패치 적용. 사건 문서(위 엔트리)는 스냅샷 dict가 지고,
-            # 절은 **행**이라 `apply_ferment_result` 계약 밖 → 여기서 wiki_store로 직접 쓴다.
-            # hash CAS가 발효 중 끼어든 쓰기를 막는다. 실패는 전부 삼킨다(발효는 계속).
-            if getattr(config, "WIKI_PATCHES", False) and _wiki_notes:
-                try:
-                    import wiki_store as _ws_p
-                    _w_turn = 0
-                    try:
-                        import domain_manager as _dm_p
-                        _w_turn = int((_dm_p.get_world_state(ch_id) or {}).get("turn_index", 0) or 0)
-                    except Exception:
-                        _w_turn = 0
-                    _ws_p.apply_patches(ch_id, result_data.get("page_patches"),
-                                        _wiki_notes, _to_summarize_pre, _w_turn)
-                except Exception as _e_wp:
-                    logger.warning(f"[Wiki] 패치 적용 실패(무시): {_e_wp}")
-
-            # memory_triggers를 전역 목록에 추가
-            # [C80] v2 는 아래 루트 떡밥 창(최근 N 엔트리 합집합)이 매 발효 다시 센다 — 여기 누적 합집합은 OFF 전용.
-            new_triggers = result_data.get("memory_triggers", [])
-            if new_triggers and not _v2:
-                existing = set(session_data.get("active_memory_triggers", []))
-                existing.update(new_triggers)
-                session_data["active_memory_triggers"] = list(existing)
-                logger.info(f"[Fermentation V4] Memory Triggers 추가: {new_triggers}")
-
-            # ⛔[2026-09-15 관계 통합] helena_delta 적용 삭제(설계 §7-7) — 발효 LLM의 두 번째 관계 델타 판독.
-            #   관계 서술의 되먹임은 위키 인물 페이지 play 절(F1 page_patches)이 맡는다.
 
             # N5: Write compression result to structured memory slot
             _turn = len(session_data.get("fermented_history", []))
@@ -2465,156 +2350,6 @@ async def auto_ferment(
             logger.info(f"[Fermentation V4] FRESH 발효 완료: "
                        f"history {len(history)} → {len(session_data['history'])}, "
                        f"blocks={len(result_data.get('compressed_blocks', []))}")
-    
-    # =========================================================
-    # FERMENTED → DEEP 압축 체크
-    # =========================================================
-    # [C80] v2 는 이 갈래를 안 탄다 — 엔트리를 안 지우고(DEEP 은 색인 = memory_index), 옛 deep 서사 · 네 칸은 0장으로 얼린다.
-    if not _v2 and should_compress_to_deep(session_data):
-        logger.info("[Fermentation V4] DEEP 압축 시작...")
-        
-        fermented = session_data["fermented_history"]
-        current_deep = session_data.get("deep_memory", "")
-        current_deep_data = session_data.get("deep_memory_data", {})
-        
-        # 아카이브 컨텍스트 수집
-        archived_context_parts = []
-        participants = session_data.get("participants", {})
-        
-        for uid, p_data in participants.items():
-            ai_mem = p_data.get("ai_memory", {})
-            mask = p_data.get("mask", "Unknown")
-            
-            archived_info = ai_mem.get("archived_info", [])
-            archived_foreshadowing = ai_mem.get("archived_foreshadowing", [])
-            
-            if archived_info or archived_foreshadowing:
-                p_context = f"### [{mask}'s Archived Details]\n"
-                if archived_info:
-                    p_context += f"- Info: {', '.join(archived_info)}\n"
-                if archived_foreshadowing:
-                    p_context += f"- Foreshadowing: {', '.join(archived_foreshadowing)}\n"
-                archived_context_parts.append(p_context)
-        
-        archived_context_str = "\n".join(archived_context_parts)
-
-        # Sprint 4: NarrativeTracker 아카이브 컨텍스트 추가
-        try:
-            import narrative_tracker as _nt
-            import domain_manager as _dm
-            nt_state = _dm.get_narrative_tracker_state(ch_id) if ch_id != "unknown" else {}
-
-            # 스토리라인 아카이브를 DEEP 압축 맥락에 추가
-            archived_sls = nt_state.get("archived_storylines", [])
-            if archived_sls:
-                archived_context_str += "\n### Archived Storylines\n"
-                for asl in archived_sls[-5:]:
-                    archived_context_str += (
-                        f"- {asl.get('name', '?')} "
-                        f"[{', '.join(asl.get('entities', [])[:4])}]: "
-                        f"{(asl.get('summary') or '')[:120]}\n"
-                    )
-
-            # 엔티티 critical moments를 DEEP에 보존
-            # [2026-10-10 M1″] 대사 인용은 장기 기억에 쌓지 않는다(따옴표 안 → '…', 저장 원문은 그대로).
-            import narrative_tracker as _nt_sq
-            entity_log = nt_state.get("entity_state_log", {})
-            critical_parts = []
-            for npc_name, npc_data in entity_log.items():
-                moments = npc_data.get("critical_moments", [])
-                if moments:
-                    for m in moments[-3:]:
-                        critical_parts.append(
-                            f"- {npc_name} T{m.get('turn', '?')}: {_nt_sq.strip_quoted(m.get('description') or '')[:80]}"
-                        )
-            if critical_parts:
-                archived_context_str += "\n### Entity Critical Moments\n" + "\n".join(critical_parts[:10])
-
-            # resolved 스토리라인 자동 정리 (DEEP 승격 완료 시 아카이브 축소)
-            if len(archived_sls) > 10:
-                nt_state["archived_storylines"] = archived_sls[-10:]
-                _dm.update_narrative_tracker_state(ch_id, nt_state)
-        except Exception as e:
-            logger.debug("[Fermentation] NarrativeTracker archive context: %s", e)
-
-        # V3 DEEP 압축
-        _corr_deep = ""
-        try:
-            import corrections as _corr_d
-            _corr_deep = _corr_d.block_for(ch_id, json.dumps(fermented, ensure_ascii=False) + "\n" + str(current_deep or ""),
-                                           english_head=True)
-        except Exception:
-            _corr_deep = ""
-        _closed_deep = ""
-        try:
-            import thread_ledger as _tl_deep
-            _closed_deep = _tl_deep.closed_block_for_deep(ch_id)
-        except Exception:
-            _closed_deep = ""
-        deep_result = await compress_fermented_to_deep(
-            client, model_id,
-            fermented, current_deep, archived_context_str,
-            current_deep_data=current_deep_data,
-            corrections_block=_corr_deep,   # [2026-10-10 기록 정정]
-            closed_block=_closed_deep,   # [2026-10-16 C45 R3]
-        )
-
-        # M-4 fix: 압축 결과 유효성 가드. 빈/과단축(압축 실패 fallback의 truncated stub 등)이면
-        # 기존 deep_memory를 덮어쓰지 않고 fermented_history도 보존 → 다음 사이클 재시도.
-        # (기존: deep_result truthy면 무조건 overwrite + fermented 전체 wipe → 한 번의 실패가 영구 소실)
-        _new_deep = (deep_result.get("deep_narrative", "") if isinstance(deep_result, dict) else deep_result) if deep_result else ""
-        _prev_deep = current_deep or ""
-        # [2026-08-01] 길이 휴리스틱에 명시 플래그 추가 — 파싱 실패 stub이 기존 deep와
-        # 비슷한 길이면 휴리스틱만으로는 통과해 덮어썼다.
-        _parse_failed = isinstance(deep_result, dict) and bool(deep_result.get("_parse_failed"))
-        _suspect = (
-            _parse_failed
-            or (not _new_deep)
-            or (len(_prev_deep) > 200 and len(_new_deep) < len(_prev_deep) * 0.5)
-        )
-
-        if deep_result and _suspect:
-            logger.warning("[Fermentation] DEEP 압축 결과 의심(빈/과단축 %d→%d) — deep/fermented 보존, 다음 사이클 재시도",
-                           len(_prev_deep), len(_new_deep))
-        elif deep_result:
-            # V3: 구조화된 데이터 저장
-            if isinstance(deep_result, dict):
-                session_data["deep_memory"] = deep_result.get("deep_narrative", "")
-                session_data["deep_memory_data"] = {
-                    "crystallized_dialogues": deep_result.get("crystallized_dialogues", []),
-                    "active_memory_triggers": deep_result.get("active_memory_triggers", []),
-                    "character_milestones": deep_result.get("character_milestones", {}),
-                    "world_state_changes": deep_result.get("world_state_changes", [])
-                }
-                # [2026-10-26 C80] v2 에서 쌓인 연대기 장은 손잡이를 끈 뒤 첫 DEEP 교체에도 남긴다(장이 없으면 바이트 그대로).
-                if isinstance(current_deep_data, dict) and current_deep_data.get("chapters"):
-                    session_data["deep_memory_data"]["chapters"] = current_deep_data["chapters"]
-
-                # 전역 memory_triggers 업데이트 (DEEP에서 살아남은 것들)
-                session_data["active_memory_triggers"] = deep_result.get("active_memory_triggers", [])
-            else:
-                # Legacy fallback
-                session_data["deep_memory"] = deep_result
-
-            session_data["fermented_history"] = []
-            # [2026-09-24 감사] 아래 연대기·메모리 GC 트리거는 len(fermented_history)로 센다. 목록을 비우면서
-            #   last_* 를 그대로 두면(예: 연대기 6, GC 5) 다음 사이클 최대치 8에서 차이가 3·5에 못 닿아
-            #   첫 DEEP 이후 두 트리거가 영구 불발이었다. 카운터를 목록과 같이 0으로 되돌린다.
-            session_data["_last_chronicle_ferment_count"] = 0
-            session_data["_last_memory_gc_ferment_count"] = 0
-
-            # 사용된 아카이브 비우기
-            for uid in participants:
-                if "ai_memory" in participants[uid]:
-                    participants[uid]["ai_memory"]["archived_info"] = []
-                    participants[uid]["ai_memory"]["archived_foreshadowing"] = []
-            
-            changes_made = True
-            
-            logger.info(f"[Fermentation V4] DEEP 압축 완료: "
-                       f"fermented {len(fermented)}개 → "
-                       f"narrative={len(session_data.get('deep_memory', ''))}자, "
-                       f"triggers={len(session_data.get('active_memory_triggers', []))}")
     
     # =========================================================
     # Sprint 4: 벡터 유사도 프리컴퓨트 (다음 build_fermented_context용)
@@ -2633,61 +2368,14 @@ async def auto_ferment(
                 logger.debug("[VectorSearch] Pre-compute skipped: %s", e)
 
     # =========================================================
-    # 연대기 자동 갱신 (발효 3회마다)
+    # [C80] 연대기 장(Chapter) 생성 — 이번 발효가 엔트리를 하나 더했을 때만 본다
     # =========================================================
-    ferment_count = len(session_data.get("fermented_history", []))
-    # [2026-10-26 C81] 떡밥 집 = 장부 — 루트 창은 읽는 곳이 0이 되어 안 센다(키는 마지막 값으로 얼림).
-    #   대신 이번 엔트리 F1 떡밥이 장부에 이미 있는지 대조해 로그 한 줄(4단계 F1 정리의 재료, 쓰기 0).
-    _hooks_home = bool(getattr(config, "HOOKS_LEDGER_HOME", False))
-    if _hooks_home and _fresh_added and not ferment_v5_on():   # [C83] V5 F1 은 떡밥을 안 낸다 — 잴 것이 없다
+    if _fresh_added:
         try:
-            _log_hook_overlap(ch_id, (session_data.get("fermented_history") or [])[-1])
-        except Exception as e:
-            logger.debug(f"[Hooks] overlap log skip: {e}")
-    if _v2:
-        # [2026-10-26 C80] 루트 떡밥 = 최근 N 엔트리 memory_triggers 합집합(LLM 0, 매 발효 다시 셈). 2단계(장부) 전 임시.
-        if not _hooks_home:
-            _rt = root_triggers_window(session_data.get("fermented_history", []))
-            if _rt != session_data.get("active_memory_triggers"):
-                session_data["active_memory_triggers"] = _rt
-        # [C80] 연대기 = 원경 장. 이번 발효가 엔트리를 하나 더했을 때만 본다(실패 재시도도 다음 발효 — 매 턴 콜 0).
-        if _fresh_added:
-            try:
-                if await _maybe_make_chapter(client, model_id, session_data, ch_id):
-                    changes_made = True
-            except Exception as e:
-                logger.warning(f"[Chronicle] 장 생성 실패(무해): {e}")
-    else:
-        last_chronicle_at = session_data.get("_last_chronicle_ferment_count", 0)
-        if ferment_count > 0 and ferment_count - last_chronicle_at >= 3:
-            try:
-                await _auto_generate_chronicle(client, model_id, session_data, channel_id)
-                session_data["_last_chronicle_ferment_count"] = ferment_count
+            if await _maybe_make_chapter(client, model_id, session_data, ch_id):
                 changes_made = True
-                logger.info(f"[Chronicle] Auto-generated at ferment_count={ferment_count}")
-            except Exception as e:
-                logger.warning(f"[Chronicle] Auto-generation failed: {e}")
-
-    # =========================================================
-    # [C안 2026-07-02] 메모리 GC — 발효 M회마다 (뮈토스 memoryFormat 정책 시드)
-    # deep_memory_data의 트리거/결정화대사/이정표/세계변화에서 해소·모순·중복 정리.
-    # 안전장치: 사전 백업(1세대) + 불확실하면 유지(보수) + 형태 검증 실패 시 무동작.
-    # =========================================================
-    _gc_interval = getattr(config, "MEMORY_GC_FERMENT_INTERVAL", 0)
-    last_gc_at = session_data.get("_last_memory_gc_ferment_count", 0)
-    # [C80] v2 는 GC 은퇴 — 걷을 deep_memory_data 가 이제 얼린 0장 + 장뿐이다(장부 · 성장발효가 새 집).
-    if not _v2 and _gc_interval > 0 and ferment_count > 0 and ferment_count - last_gc_at >= _gc_interval:
-        try:
-            if await _run_memory_gc(client, model_id, session_data, channel_id):
-                changes_made = True
-            session_data["_last_memory_gc_ferment_count"] = ferment_count
         except Exception as e:
-            logger.warning(f"[MemoryGC] failed (무해): {e}")
-
-    # Sprint 4: 벡터 캐시 크기 제한 (채널별 최대 50 엔트리)
-    # [C80] v2 는 엔트리가 안 지워져 50 을 넘는 게 정상이다(점수 맵 = 엔트리 위치 키, append 전용이라 고정) — 캡을 걷는다.
-    if not _v2 and ch_id in _vector_similarity_cache and len(_vector_similarity_cache[ch_id]) > 50:
-        _vector_similarity_cache[ch_id] = {}
+            logger.warning(f"[Chronicle] 장 생성 실패(무해): {e}")
 
     return session_data
 
@@ -2740,16 +2428,13 @@ async def _run_memory_gc(client, model_id: str, session_data: dict, channel_id: 
 
     # [2026-09-14 S5b F3] 보호 대상 — 실측(§0 ⑥): deep 항목에 certainty/temporal 표시는 없고
     #   S2가 다는 `verbatim`(crystallized_dialogues)만 있다 → 그 키만 보호한다. 복원만, 삭제 0.
-    _prot_on = bool(getattr(config, "MEMORY_GC_PROTECT", False)) and bool(
-        getattr(config, "MEMORY_LINEAGE", False))
     _prot_keys = set()
-    if _prot_on:
-        for _d in payload["crystallized_dialogues"]:
-            if isinstance(_d, dict) and _d.get("verbatim") is True:
-                _k = _gc_dialogue_key(_d)
-                if _k:
-                    _prot_keys.add(_k)
-    _sys_gc = _MEMORY_GC_SYSTEM + (_MEMORY_GC_PROTECT_ADDENDUM if _prot_on else "")
+    for _d in payload["crystallized_dialogues"]:
+        if isinstance(_d, dict) and _d.get("verbatim") is True:
+            _k = _gc_dialogue_key(_d)
+            if _k:
+                _prot_keys.add(_k)
+    _sys_gc = _MEMORY_GC_SYSTEM + _MEMORY_GC_PROTECT_ADDENDUM
 
     gen_config = types.GenerateContentConfig(
         system_instruction=_sys_gc,
@@ -2790,7 +2475,7 @@ async def _run_memory_gc(client, model_id: str, session_data: dict, channel_id: 
 
     # [2026-09-14 S5b F3] 보호 항목 복원 — 원 순서 유지 재조립. 결과에만 있는 것은 뒤에.
     _restored = 0
-    if _prot_on and _prot_keys:
+    if _prot_keys:
         _before_list = payload["crystallized_dialogues"]
         _res_list = [x for x in result["crystallized_dialogues"] if isinstance(x, dict)]
         _res_keys = {_gc_dialogue_key(x) for x in _res_list}
@@ -2829,7 +2514,7 @@ async def _run_memory_gc(client, model_id: str, session_data: dict, channel_id: 
     session_data["active_memory_triggers"] = list(deep_data["active_memory_triggers"])
 
     logger.info("[MemoryGC] " + " ".join(f"{k} {before[k]}→{after[k]}" for k in before)
-                + (f" protected={len(_prot_keys)} restored={_restored}" if _prot_on else ""))
+                + f" protected={len(_prot_keys)} restored={_restored}")
     return True
 
 
@@ -3376,10 +3061,6 @@ async def refresh_wiki_vector_cache(
     예외는 전부 삼킨다(키워드/직접 시드 폴백 = 현행)."""
     if not client or not channel_id:
         return
-    if not bool(getattr(_cfg, "WIKI_VECTORS", False)):
-        return
-    if not bool(getattr(_cfg, "WIKI_PAGES", False)):
-        return
     try:
         import wiki_store as _ws
         live = _ws.vec_live_sections(channel_id)
@@ -3521,14 +3202,12 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
     w_imp = getattr(_cfg, 'MEMORY_SCORE_W_IMPORTANCE', 0.25)
     layer_weight = MEMORY_INFLUENCE_WEIGHT.get("fermented", 0.6)
 
-    _sel_v2 = bool(getattr(_cfg, 'MEMORY_SELECT_V2', False))
-
     # [2026-09-13 S3 E4] 과거 의도 클램프 — "언제/그때/전에…" 류 질의에서는 최근성 가중을
     # 눌러 '오래됐지만 정확한 답'이 최신 잡음에 밀리는 것을 막는다(LIBRA 30098).
     # 줄인 만큼 w_sim에 그대로 얹어 **세 가중의 합은 불변**으로 유지한다 — score 스케일이
     # 변하지 않으므로 게이트 임계·구제 로직·안정화 가산 어디에도 파급이 없다.
     # 마커는 전부 2자 이상(P13 낱말 경계 병은 1~2자 마커에서만 난다) → 단순 포함 판정.
-    if _sel_v2 and query:
+    if query:
         _past_markers = getattr(_cfg, 'MEMORY_PAST_INTENT_MARKERS', ())
         if any(m in query for m in _past_markers):
             _rec_cap = float(getattr(_cfg, 'MEMORY_PAST_RECENCY_CAP', 0.06))
@@ -3540,7 +3219,7 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
     # [2026-09-13 S3 E9] 전달이력 안정화 — 지난 턴 Slot 9에 실제로 실렸던 엔트리에 미세 가산.
     # 매 턴 회상 집합이 통째로 갈아엎히면 산문이 맥락을 놓친다(HAYAKU 29149).
     # BONUS=0이면 완전 no-op(설정 한 줄 롤백). TTL 밖이면 스냅샷 무시.
-    _stab_bonus = float(getattr(_cfg, 'MEMORY_STABILITY_BONUS', 0.0)) if _sel_v2 else 0.0
+    _stab_bonus = float(getattr(_cfg, 'MEMORY_STABILITY_BONUS', 0.0))
     _stab_keys = set()
     if _stab_bonus > 0.0 and channel_id:
         _pv = _PREV_DELIVERED.get(channel_id)
@@ -3553,8 +3232,7 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
                 _stab_keys = set()
     _stab_hits = 0
 
-    # [2026-09-14 S5b E12] 미검증 감점 스위치. OFF면 배율 계산 자체가 없다.
-    _ungr_on = bool(getattr(_cfg, 'MEMORY_LINEAGE', False))
+    # [2026-09-14 S5b E12] 미검증 감점
     _ungr_pen = float(getattr(_cfg, 'MEMORY_UNGROUNDED_PENALTY', 0.85))
     _ungr_hits = 0
 
@@ -3622,7 +3300,6 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
     _ent_hits_total = 0   # 계측용 — 판독 로그에만
 
     # [F1 2026-07-18] Evidence gate 설정 — Contract-First의 회상측 조작화 (FLASHBACK 이식)
-    _gate_on = getattr(_cfg, 'MEMORY_EVIDENCE_GATE', True)
     _gate_high_sim = getattr(_cfg, 'MEMORY_GATE_HIGH_SIM', 0.55)
     _gate_min_overlap = getattr(_cfg, 'MEMORY_GATE_MIN_OVERLAP', 1)
     _gate_recent_keep = getattr(_cfg, 'MEMORY_GATE_RECENT_KEEP', 2)
@@ -3717,7 +3394,7 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
         # [F1 2026-07-18] Evidence gate — 구체 증거(토큰 겹침) 0이고 벡터 유사도도 높지
         # 않으면 회상 제외("느낌만 비슷한" 잡음이 예산을 점유하는 것 차단). 최신 K개는
         # 면제(장면 꼬리 보장 — FLASHBACK current_scene_tail_min_keep 대응).
-        if (_gate_on and query_tokens and idx < total - _gate_recent_keep
+        if (query_tokens and idx < total - _gate_recent_keep
                 and overlap < _gate_min_overlap and similarity < _gate_high_sim):
             _gate_dropped += 1
             continue
@@ -3789,15 +3466,14 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
 
         # [2026-09-14 S5b E12] 미검증 감점 — 곱(부스트) 뒤, 가산(안정화) 앞.
         #   important 블록 중 grounded=False 비율 r → score *= 1 - (1-P)*r. 제외·삭제는 없다.
-        if _ungr_on:
-            _imp_b = [b for b in (entry.get("compressed_blocks") or [])
-                      if isinstance(b, dict) and b.get("important")]
-            if _imp_b:
-                _bad_n = sum(1 for b in _imp_b if b.get("grounded") is False)
-                if _bad_n:
-                    _r = _bad_n / float(len(_imp_b))
-                    score *= 1.0 - (1.0 - _ungr_pen) * _r
-                    _ungr_hits += 1
+        _imp_b = [b for b in (entry.get("compressed_blocks") or [])
+                  if isinstance(b, dict) and b.get("important")]
+        if _imp_b:
+            _bad_n = sum(1 for b in _imp_b if b.get("grounded") is False)
+            if _bad_n:
+                _r = _bad_n / float(len(_imp_b))
+                score *= 1.0 - (1.0 - _ungr_pen) * _r
+                _ungr_hits += 1
 
         # [S3 E9] 안정화 가산 — 부스트(곱) 이후, 구제·정렬 이전. 가산이라 부풀림 없음.
         if _stab_keys:
@@ -3814,7 +3490,7 @@ def score_fermented_entries(entries: list, query: str = "", channel_id: str = ""
         _pos_by_id[id(entry)] = idx
 
     _LAST_STABLE_HITS[channel_id or ""] = _stab_hits
-    if _ungr_on and _ungr_hits:
+    if _ungr_hits:
         logger.info("[Recall] ungrounded penalty entries=%d x%.2f", _ungr_hits, _ungr_pen)
 
     if _gate_dropped:
@@ -4001,8 +3677,6 @@ def note_wiki_lane(channel_id: str, used: Any, floor: Any) -> int:
 def wiki_lane_return(channel_id: str) -> int:
     """이전 턴 위키 레인이 남긴 반환 예산(자). 없으면 0."""
     try:
-        if not bool(getattr(_cfg, "WIKI_VECTORS", False)):
-            return 0
         return int(_WIKI_LANE_RETURN.get(channel_id or "", 0) or 0)
     except Exception:
         return 0
@@ -4109,74 +3783,17 @@ def build_fermented_context(
 
     deep_memory = session_data.get("deep_memory", "")
     fermented = session_data.get("fermented_history", [])
-    # [2026-10-26 C80] v2 — 딥 블록 자리를 `### 지난 장`(연대기 장 + 0장 = 옛 deep)이 같은 DEEP_RATIO 예산으로 쓴다.
-    _v2_layers = bool(getattr(config, "MEMORY_LAYERS_V2", False))
-    _has_chapters = _v2_layers and bool(get_chapters(session_data.get("deep_memory_data") or {}))
+    # [2026-10-26 C80] 딥 블록 자리를 `### 지난 장`(연대기 장 + 0장 = 옛 deep)이 같은 DEEP_RATIO 예산으로 쓴다.
+    _has_chapters = bool(get_chapters(session_data.get("deep_memory_data") or {}))
 
     if not deep_memory and not fermented and not _has_chapters:
         return ""
 
     content_parts = []
 
-    if _v2_layers:
-        _past = _past_chapters_block(session_data, int(max_tokens * DEEP_RATIO * CHARS_PER_TOKEN))
-        if _past:
-            content_parts.append(_past)
-    # --- Deep Memory (장기 기억) ---
-    elif deep_memory:
-        # [2026-08-11] DEEP_RATIO 배선 — 딥 블록만 예산이 없어 장기 캠페인에서 조용히 비대해졌다
-        # (에피소드 섹션은 FERMENTED_RATIO 캡 보유, 이정표는 NPC 수 무캡, 딥 서사는 DEEP 압축의
-        #  _suspect 가드 때문에 줄어드는 방향이 막혀 단조 성장).
-        # 잘라내기가 아니라 우선순위 소비: 딥 서사 → 결정화 대사 → 이정표 → 세계변화 순으로
-        # 예산을 먹고, 남은 예산에 안 들어가는 항목은 뒷순위부터 통째로 탈락(항목 중간 절단 금지).
-        _deep_budget = int(max_tokens * DEEP_RATIO * CHARS_PER_TOKEN)
-
-        _deep_head = "### Deep Memory\n"
-        # 딥 서사 단독으로 예산을 넘길 때만 절단(머리 보존). 미달이면 원문 그대로 = 회귀 0.
-        deep_section = _deep_head + _clip_at_boundary(deep_memory, _deep_budget - len(_deep_head))
-        _deep_used = len(deep_section)
-
-        deep_data = session_data.get("deep_memory_data", {})
-
-        # 후순위 3블록 — 먼저 문자열로 지어 두고, 예산에 들어가는 것만 붙인다.
-        _optional_blocks = []
-
-        # 결정화된 대화
-        crystallized = deep_data.get("crystallized_dialogues", [])
-        if crystallized:
-            _blk = "\n\n결정화된 대사:\n"
-            for d in crystallized[:5]:
-                ctx = d.get("context", "")
-                speaker = d.get("speaker", "")
-                line = d.get("line", "")
-                if line:
-                    _blk += f"- [{ctx}] {speaker}의 말 \"{line}\"\n"
-            _optional_blocks.append(_blk)
-
-        # 캐릭터 이정표
-        milestones = deep_data.get("character_milestones", {})
-        if milestones:
-            _blk = "\n이정표:\n"
-            for char, events in milestones.items():
-                if events:
-                    _blk += f"- {char}: {', '.join(events[:5])}\n"
-            _optional_blocks.append(_blk)
-
-        # 세계 변화
-        world_changes = deep_data.get("world_state_changes", [])
-        if world_changes:
-            _blk = "\n세계 변화:\n"
-            for change in world_changes[:5]:
-                _blk += f"- {change}\n"
-            _optional_blocks.append(_blk)
-
-        for _blk in _optional_blocks:
-            if _deep_used + len(_blk) > _deep_budget:
-                break  # 하나가 안 들어가면 그 뒤도 전부 탈락 (우선순위 = 조립 순서)
-            deep_section += _blk
-            _deep_used += len(_blk)
-
-        content_parts.append(deep_section)
+    _past = _past_chapters_block(session_data, int(max_tokens * DEEP_RATIO * CHARS_PER_TOKEN))
+    if _past:
+        content_parts.append(_past)
 
     # --- 에피소드 요약 + 종단 패턴 ---
     # (메모리 트리거는 여기서 출력하지 않음 — slot_manager가 DAI 트리거를 Slot 9에 붙임)
@@ -4184,39 +3801,29 @@ def build_fermented_context(
         _cap_chars = int(max_tokens * FERMENTED_RATIO * CHARS_PER_TOKEN)
         max_fermented_chars = _cap_chars
 
-        fermented_texts = []
         total_chars = 0
 
         # [2026-09-13 S1] 읽기 계약 — 꼬리표·작중 시간순 구획·생략 영수증.
-        # OFF면 아래 세 갈래가 전부 종전 경로로 흐른다(렌더 바이트 동일).
         import config as _cfg_s1
-        _mrc = bool(getattr(_cfg_s1, 'MEMORY_READ_CONTRACT', False))
         # [2026-09-14 S5b E12] 미검증 꼬리. 실측(§0 ④): Slot 9는 **엔트리 한 줄**이 단위라
         #   블록 줄이 따로 없다 → important 블록 중 grounded=False가 하나라도 있으면
         #   엔트리 줄 끝에 붙인다(계약 `[시기]` 줄과 다른 줄이라 겹침 0).
-        _ungr_mark = (str(getattr(_cfg_s1, 'MEMORY_UNGROUNDED_MARK', '(미검증)'))
-                      if getattr(_cfg_s1, 'MEMORY_LINEAGE', False) else "")
-        _sel_pairs = []      # (entry, entry_text) — ON일 때만 채운다
+        _ungr_mark = str(getattr(_cfg_s1, 'MEMORY_UNGROUNDED_MARK', '(미검증)'))
+        _sel_pairs = []      # (entry, entry_text)
         _omit_budget = 0     # 예산으로 못 실은 (중복 억제 통과) 후보 수
         _omit_dedup = 0      # 중복 억제로 걸러진 수
-        _budget_full = False
         _now_min = None
-        if _mrc:
-            try:
-                _ws = session_data.get("world_state")
-                if not isinstance(_ws, dict):
-                    import domain_manager as _dm_s1
-                    _ch_s1 = session_data.get("channel_id_ref", "")
-                    _ws = _dm_s1.get_world_state(_ch_s1) if _ch_s1 else None
-                _now_min = _gt_abs_minutes(_ws) if isinstance(_ws, dict) else None
-            except Exception:
-                _now_min = None
+        try:
+            _ws = session_data.get("world_state")
+            if not isinstance(_ws, dict):
+                import domain_manager as _dm_s1
+                _ch_s1 = session_data.get("channel_id_ref", "")
+                _ws = _dm_s1.get_world_state(_ch_s1) if _ch_s1 else None
+            _now_min = _gt_abs_minutes(_ws) if isinstance(_ws, dict) else None
+        except Exception:
+            _now_min = None
 
         # [2026-09-13 S3] 선택 산수 v2 — 조인트 쿼리 · 예산 사다리 · 그리디 채움.
-        # OFF면 아래 세 레버가 전부 죽고 S1 상태와 바이트 동일(사다리 빈 리스트·그리디 False·
-        # max_fermented_chars = 종전 고정 상한).
-        _sel_v2 = bool(getattr(_cfg_s1, 'MEMORY_SELECT_V2', False))
-        _greedy = _sel_v2 and bool(getattr(_cfg_s1, 'MEMORY_GREEDY_FILL', True))
         _ladder = []
         _ladder_idx = 0
         _rel_min = float(getattr(_cfg_s1, 'MEMORY_LADDER_MIN_REL_SCORE', 0.6))
@@ -4228,7 +3835,7 @@ def build_fermented_context(
         # [S3 E8] 키워드 경로 쿼리도 벡터 경로와 같은 조립식으로 — 직전 메시지 꼬리를 붙여
         # "그때 그 얘기" 류 대명사 질의가 맨몸으로 점수를 받던 비대칭을 없앤다.
         _q_kw = query
-        if _sel_v2 and query:
+        if query:
             _q_kw = _joint_recall_query(
                 query,
                 session_data.get("history", []),
@@ -4240,26 +3847,24 @@ def build_fermented_context(
             scored = score_fermented_entries(fermented, query=_q_kw, channel_id=_ch_id)
             ordered_entries = [entry for entry, _score in scored]
             # [S3 E11] 사다리는 점수가 있을 때만 — query 없으면 종전 상한 고정.
-            if _sel_v2:
-                _score_by_id = {id(e): sc for e, sc in scored}
-                _rungs = getattr(_cfg_s1, 'MEMORY_LADDER_CHARS', (_cap_chars,))
-                _ladder = sorted(
-                    {min(int(c), _cap_chars) for c in (_rungs or ()) if int(c) > 0}
-                    | {_cap_chars}
-                )
-                # [2026-09-14 W3b] 두 레인 예산 공유 — 위키가 바닥보다 가볍게 썼으면 그 차액을
-                # **마지막 단에만** 얹는다(첫 단·중간 단 불변 = 평소 예산은 그대로).
-                _lane_ret = wiki_lane_return(_ch_id)
-                if _lane_ret > 0:
-                    _ladder[-1] = _ladder[-1] + _lane_ret
-                max_fermented_chars = _ladder[0]
+            _score_by_id = {id(e): sc for e, sc in scored}
+            _rungs = getattr(_cfg_s1, 'MEMORY_LADDER_CHARS', (_cap_chars,))
+            _ladder = sorted(
+                {min(int(c), _cap_chars) for c in (_rungs or ()) if int(c) > 0}
+                | {_cap_chars}
+            )
+            # [2026-09-14 W3b] 두 레인 예산 공유 — 위키가 바닥보다 가볍게 썼으면 그 차액을
+            # **마지막 단에만** 얹는다(첫 단·중간 단 불변 = 평소 예산은 그대로).
+            _lane_ret = wiki_lane_return(_ch_id)
+            if _lane_ret > 0:
+                _ladder[-1] = _ladder[-1] + _lane_ret
+            max_fermented_chars = _ladder[0]
         else:
             ordered_entries = list(reversed(fermented))
 
         # [F3 2026-07-18] 선발 중복 억제 — 이미 뽑힌 엔트리와 토큰 자카드가 높으면 스킵
         # (FLASHBACK MMR의 결정론 축소판. 같은 사건의 재발효/유사 에피소드 이중 주입 차단)
-        import config as _cfg_dd
-        _dedup_thr = getattr(_cfg_dd, 'MEMORY_DEDUP_JACCARD', 0.6)
+        _dedup_thr = getattr(_cfg_s1, 'MEMORY_DEDUP_JACCARD', 0.6)
         _selected_token_sets = []
 
         def _entry_tokens(s):
@@ -4268,7 +3873,6 @@ def build_fermented_context(
 
         for entry in ordered_entries:
             summary = entry.get("summary", "")
-            timestamp = entry.get("timestamp", "")
 
             if _dedup_thr and 0 < _dedup_thr < 1:
                 _toks = _entry_tokens(summary)
@@ -4324,14 +3928,11 @@ def build_fermented_context(
                     entry_text += "\n  [패턴] " + " | ".join(arc_parts)
 
             # [S1 E6] 꼬리표 — 블록 분포에서 산출. 태그가 없으면 줄 자체가 없다(옛 엔트리 무변).
-            if _mrc:
-                _tags = _s1_period_tags(entry, _now_min)
-                if _tags:
-                    entry_text += "\n  [시기] " + " · ".join(_tags)
+            _tags = _s1_period_tags(entry, _now_min)
+            if _tags:
+                entry_text += "\n  [시기] " + " · ".join(_tags)
 
             if total_chars + len(entry_text) > max_fermented_chars:
-                if not _mrc:
-                    break
                 # [S3 E11] 사다리 — 막힌 후보가 "상위 점수 x MEMORY_LADDER_MIN_REL_SCORE"
                 # 이상이면 다음 계단(들어갈 수 있는 최소 계단)으로 상한을 올리고 계속 담는다.
                 # 마지막 계단(= 종전 8,400)을 넘지 않는다. 자격 미달이면 올리지 않는다.
@@ -4350,67 +3951,55 @@ def build_fermented_context(
                             max_fermented_chars = _ladder[_j]
                             _raised = True
                 if not _raised:
-                    if _greedy:
-                        # [S3 E7] 그리디 채움 — 이 후보만 건너뛰고 더 작은 후보로 채운다.
-                        # 순서는 점수순 그대로(결정론 유지). break가 아니라 continue.
-                        _omit_budget += 1
-                        continue
-                    # ON(S1): 선택 집합은 첫 초과에서 확정. 루프는 끊지 않고 나머지를 세기만 한다.
-                    _budget_full = True
+                    # [S3 E7] 그리디 채움 — 이 후보만 건너뛰고 더 작은 후보로 채운다.
+                    # 순서는 점수순 그대로(결정론 유지). break가 아니라 continue.
+                    _omit_budget += 1
+                    continue
 
-            if _budget_full:
-                _omit_budget += 1
-                continue
-
-            fermented_texts.insert(0, entry_text)
             total_chars += len(entry_text)
-            if _mrc:
-                _sel_pairs.append((entry, entry_text))
-            if _sel_v2 and _score_by_id:
+            _sel_pairs.append((entry, entry_text))
+            if _score_by_id:
                 _s_this = _score_by_id.get(id(entry))
                 if _s_this is not None and (_top_score is None or _s_this > _top_score):
                     _top_score = _s_this
 
-        if _mrc:
-            if _sel_pairs:
-                # [S1 E10] 작중 시간순 구획 — 선택 집합은 그대로 두고 표시 순서만 바꾼다.
-                _timed, _untimed = [], []
-                for _i, (_e, _t) in enumerate(_sel_pairs):
-                    _k = _gt_abs_minutes(_e.get("game_time_end"))
-                    (_timed if _k is not None else _untimed).append((_k, _i, _t))
-                _timed.sort(key=lambda x: (x[0], x[1]))
-                _secs = []
-                if not _timed:
-                    # 작중 시간이 하나도 없으면 구획을 나눌 근거가 없다 → 종전 헤더·종전 순서
-                    # (옛 엔트리만 실린 회상은 바이트 동일).
-                    _secs.append("### 에피소드\n"
+        if _sel_pairs:
+            # [S1 E10] 작중 시간순 구획 — 선택 집합은 그대로 두고 표시 순서만 바꾼다.
+            _timed, _untimed = [], []
+            for _i, (_e, _t) in enumerate(_sel_pairs):
+                _k = _gt_abs_minutes(_e.get("game_time_end"))
+                (_timed if _k is not None else _untimed).append((_k, _i, _t))
+            _timed.sort(key=lambda x: (x[0], x[1]))
+            _secs = []
+            if not _timed:
+                # 작중 시간이 하나도 없으면 구획을 나눌 근거가 없다 → 종전 헤더·종전 순서
+                # (옛 엔트리만 실린 회상은 바이트 동일).
+                _secs.append("### 에피소드\n"
+                             + "\n---\n".join(t for _, _, t in reversed(_untimed)))
+            else:
+                _secs.append("### 에피소드 (작중 시간순, 이른 것부터)\n"
+                             + "\n---\n".join(t for _, _, t in _timed))
+                if _untimed:
+                    # 시기 불명 구획은 종전 표시 순서(역순 삽입)를 유지한다.
+                    _secs.append("### 에피소드 (시기 불명)\n"
                                  + "\n---\n".join(t for _, _, t in reversed(_untimed)))
-                else:
-                    _secs.append("### 에피소드 (작중 시간순, 이른 것부터)\n"
-                                 + "\n---\n".join(t for _, _, t in _timed))
-                    if _untimed:
-                        # 시기 불명 구획은 종전 표시 순서(역순 삽입)를 유지한다.
-                        _secs.append("### 에피소드 (시기 불명)\n"
-                                     + "\n---\n".join(t for _, _, t in reversed(_untimed)))
-                if _omit_budget > 0:
-                    _secs[-1] += f"\n[이 밖에 기록 {_omit_budget}건은 분량으로 생략됨]"
-                content_parts.append("\n\n".join(_secs))
-            logger.info(
-                f"[Recall] slot9 selected={len(_sel_pairs)} omitted_budget={_omit_budget} "
-                f"omitted_dedup={_omit_dedup} pool={len(fermented)} "
-                f"stable={_LAST_STABLE_HITS.get(_ch_id or '', 0)} "
-                f"ladder={_ladder_idx} budget={max_fermented_chars}"
-                + (f" lane_return={_lane_ret}" if _lane_ret > 0 else "")
-            )
-            # [S1 ③→④] 다음 턴 흔적 대조 재료. 채널 키가 없으면 저장 생략.
-            try:
-                _ch_lr = session_data.get("channel_id_ref", "")
-                if _ch_lr and _sel_pairs:
-                    _stash_recall(_ch_lr, [e for e, _ in _sel_pairs])
-            except Exception:
-                pass
-        elif fermented_texts:
-            content_parts.append("### 에피소드\n" + "\n---\n".join(fermented_texts))
+            if _omit_budget > 0:
+                _secs[-1] += f"\n[이 밖에 기록 {_omit_budget}건은 분량으로 생략됨]"
+            content_parts.append("\n\n".join(_secs))
+        logger.info(
+            f"[Recall] slot9 selected={len(_sel_pairs)} omitted_budget={_omit_budget} "
+            f"omitted_dedup={_omit_dedup} pool={len(fermented)} "
+            f"stable={_LAST_STABLE_HITS.get(_ch_id or '', 0)} "
+            f"ladder={_ladder_idx} budget={max_fermented_chars}"
+            + (f" lane_return={_lane_ret}" if _lane_ret > 0 else "")
+        )
+        # [S1 ③→④] 다음 턴 흔적 대조 재료. 채널 키가 없으면 저장 생략.
+        try:
+            _ch_lr = session_data.get("channel_id_ref", "")
+            if _ch_lr and _sel_pairs:
+                _stash_recall(_ch_lr, [e for e, _ in _sel_pairs])
+        except Exception:
+            pass
 
     # Sprint 4: Archived storylines → 발효 컨텍스트에 주입
     # resolved 스토리라인의 요약이 여기에 들어가서, 원본 턴이 압축되어도 맥락이 남음

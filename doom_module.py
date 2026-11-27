@@ -170,18 +170,17 @@ def gate_flash_clocks(out: dict) -> dict:
     ups = out.get("clock_updates") or []
     new = out.get("clock_new")
     res = out.get("clock_resolved") or []
-    if getattr(config, "CLOCK_SEEN_GATE", True):
-        if isinstance(new, dict) and str(new.get("seen") or "").strip().lower() == "foreseen":
-            logger.info("[ClockGate] clock_new 버림(foreseen): %s", new.get("name"))
-            new = None
-        if isinstance(ups, list):
-            kept = []
-            for u in ups:
-                if isinstance(u, dict) and str(u.get("by") or "").strip().lower() == "planned":
-                    logger.info("[ClockGate] clock_update 버림(planned): %s %s", u.get("name"), u.get("delta"))
-                    continue
-                kept.append(u)
-            ups = kept
+    if isinstance(new, dict) and str(new.get("seen") or "").strip().lower() == "foreseen":
+        logger.info("[ClockGate] clock_new 버림(foreseen): %s", new.get("name"))
+        new = None
+    if isinstance(ups, list):
+        kept = []
+        for u in ups:
+            if isinstance(u, dict) and str(u.get("by") or "").strip().lower() == "planned":
+                logger.info("[ClockGate] clock_update 버림(planned): %s %s", u.get("name"), u.get("delta"))
+                continue
+            kept.append(u)
+        ups = kept
     return {"clock_updates": ups if isinstance(ups, list) else [], "clock_new": new,
             "clock_resolved": res if isinstance(res, list) else []}
 
@@ -189,11 +188,10 @@ def gate_flash_clocks(out: dict) -> dict:
 def normalize_new_clock(clock: dict) -> dict:
     """[2026-10-28 C89 ㄹ · ㅂ] 새 시계 꼴 — hybrid → action(자동 진행은 time 을 고른 것만), doom_on_complete 음수(기회)
     → 0(타이머). 옛 판에 이미 선 시계는 안 건드린다(1a 에서 새로 설 때만). 고친 칸은 로그."""
-    if getattr(config, "CLOCK_HYBRID_RETIRED", True) and str(clock.get("tick_mode") or "").lower() == "hybrid":
+    if str(clock.get("tick_mode") or "").lower() == "hybrid":
         clock["tick_mode"] = "action"
         logger.info("[ClockGate] tick_mode hybrid → action: %s", clock.get("name"))
-    if getattr(config, "CLOCK_OPPORTUNITY_RETIRED", True) and clock.get("doom_on_complete") is not None \
-            and _get_clock_doom(clock) < 0:
+    if clock.get("doom_on_complete") is not None and _get_clock_doom(clock) < 0:
         clock["doom_on_complete"] = 0
         logger.info("[ClockGate] 기회(음수) → 타이머(0): %s", clock.get("name"))
     return clock

@@ -294,11 +294,6 @@ async def bg_narrative_tail(rt, turn) -> None:
     await _btq.enqueue_background_task(channel_id, "NarrativeTail", narrative_tail_task, priority=TaskPriority.LOW)
 
 
-def growth_on() -> bool:
-    """[2026-10-27 C82] 성장발효 손잡이 — 턴 색인(MEMORY_LAYERS_V2)이 있어야 원문 다리가 선다."""
-    return bool(getattr(config, "GROWTH_FERMENT", False) and getattr(config, "MEMORY_LAYERS_V2", False))
-
-
 async def run_growth(rt, channel_id) -> int:
     """[2026-10-27 C82] 잎 승격(턴 색인) → 문턱 넘은 페이지 성장(상한까지). 키운 페이지 수를 돌려준다. 하나가 죽어도 다음은 돈다."""
     import memory_index
@@ -322,21 +317,12 @@ async def run_growth(rt, channel_id) -> int:
 
 
 async def run_narrative_tail(rt, channel_id) -> None:
-    """꼬리 본체 — ① 이번 턴 관찰을 덧붙인 인물의 시트 heavy 정리(grow_sheet 를 관찰 없이 다시 — 임계 판정은 지금 상태)
+    """꼬리 본체 — ① 성장발효(잎 승격 + 등장 턴 문턱 넘은 페이지 성장)
     ② 줄거리 요약(문턱이면): 사본 위에서 콜 → 돌아오면 **다시 읽어** 요약 칸만 얹고 await 없이 저장(narrative_tracker.merge_summary_fields).
     하나가 죽어도 다른 하나는 돈다."""
     ch = str(channel_id)
-    pend = _TAIL_PENDING.pop(ch, None) or {}
-    if growth_on():
-        # [2026-10-27 C82] 성장발효 — 옛 250자 heavy 정리 대신, 등장 턴이 문턱을 넘은 페이지를 원문 턴으로 키운다.
-        #   잎 승격(턴 색인 extra)도 여기서 — 콜 0. 한 꼬리에 GROWTH_MAX_PAGES 페이지까지, 오래 밀린 것부터.
-        await run_growth(rt, channel_id)
-    else:
-        for (kind, key), t in list(pend.items()):
-            try:
-                await rt.grow_sheet(channel_id, (kind, key), None, turn=t)
-            except Exception as e:
-                logger.warning(f"[Sheet Grow] 꼬리 정리 skipped: {key} ({e})")
+    _TAIL_PENDING.pop(ch, None)
+    await run_growth(rt, channel_id)
     t_sum = _TAIL_SUMMARY.pop(ch, None)
     if t_sum is None:
         return
@@ -1014,19 +1000,17 @@ async def after_narrative(rt, b) -> None:
             #   이미 저장한 정본을 `domain_manager.get_current_location`으로 읽는다(지시서 §0 ④).
             _w5_extra = None
             try:
-                if getattr(config, "WIKI_PLACES", False):
-                    import wiki_store as _ws_w5
-                    _w5_extra = _ws_w5.extra_entity_names(
-                        channel_id, str(ctx.action_text or "") + "\n" + str(response or "")) or None
+                import wiki_store as _ws_w5
+                _w5_extra = _ws_w5.extra_entity_names(
+                    channel_id, str(ctx.action_text or "") + "\n" + str(response or "")) or None
             except Exception as _e_w5:
                 _w5_extra = None
             narrative_tracker.record_turn(nt_state, turn_idx, user_brief, ai_brief, involved_npcs, qf,
                                           extra_entities=_w5_extra)
             # [2026-10-26 C80] 턴 색인 — 방금 찍은 turn_log 한 줄(이름 · 중요도)을 영구 행으로 + 그 턴 원문 구간.
             #   turn_log 50 롤링은 그대로(기존 소비자 무변경). 실패 무해.
-            if getattr(config, "MEMORY_LAYERS_V2", False):
-                _index_turn(channel_id, nt_state, turn_idx,
-                            present=_onstage_for_index(channel_id, present_npcs, bool(ctx.dai)))   # [C95] 출석도 같이
+            _index_turn(channel_id, nt_state, turn_idx,
+                        present=_onstage_for_index(channel_id, present_npcs, bool(ctx.dai)))   # [C95] 출석도 같이
 
             # [T-A] NPC 등장 카운트(구별 턴만) — 1회성/다회성 tier 계측. session만 내부 게이트.
             try:

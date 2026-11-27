@@ -1,6 +1,5 @@
 """
 Notation Compositor (N8) — 장면 연출 합성 엔진.
-⚗️ EXPERIMENTAL — A/B 테스트 필수. 기존 방식 rollback 가능.
 
 여러 레이어의 3-Axis Notation (♪음악 | ▶카메라 | ◎사진)을
 관계 정리하여 중복 제거, 충돌 감지, 우선순위 적용.

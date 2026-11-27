@@ -86,7 +86,7 @@ def collect(channel_id: str, pc_location: Any = None, world: Optional[Dict[str, 
             world = {}
     turn = _int(world.get("turn_index"))
     try:
-        states = thread_ledger.load_states(channel_id) if _cfg("THREAD_LEDGER", True) else {}
+        states = thread_ledger.load_states(channel_id)
         now = thread_ledger.now_abs(world)
     except Exception as e:
         logger.warning(f"[InMotion] ledger skip: {e}")

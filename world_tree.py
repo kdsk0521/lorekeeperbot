@@ -163,9 +163,6 @@ def infer_parent_by_prefix(channel_id: str, name: str) -> str:
 
 def _wiki_place_hook(channel_id: str, node_id: str, *, promote_parent: bool = True) -> None:
     try:
-        import config as _cfg_w5
-        if not (getattr(_cfg_w5, "WIKI_PAGES", False) and getattr(_cfg_w5, "WIKI_PLACES", False)):
-            return
         import wiki_store as _ws_w5
         nodes = get_all_nodes(channel_id) or {}
         node = nodes.get(node_id)

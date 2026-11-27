@@ -14,11 +14,6 @@ from google.genai import types
 load_dotenv()
 
 # =========================================================
-# System Constants
-# =========================================================
-VERSION = "8.0"
-
-# =========================================================
 # API Keys & Models
 # =========================================================
 DISCORD_TOKEN = os.getenv('DISCORD_TOKEN')
@@ -669,11 +664,6 @@ MAX_TEXT_INPUT_LENGTH = 100000  # [V4] Doubled from 50k for detailed lore
 #   178KB 파일이 그대로 178,000자가 되어 걸린다(한글이면 3바이트/자라 같은 용량도 통과).
 #   올릴 때 주의: 이 캡은 NPC·로어·룰·복원 첨부가 **공유**한다.
 
-# 로어북 분석에서 뽑힌 NPC를 자동 등록할지. [2026-09-02] 기본 오프 —
-#   NPC는 `!npc추가`로 따로 넣는 워크플로로 바뀌었고, 출처가 둘이면 판정이 두 벌이 된다.
-#   로어 추출은 이름 정확도가 낮아 짧은 이름의 유령 NPC를 만들고 청소 경로가 없다.
-#   로어북만 넣고 시작하는 워크플로로 되돌리려면 1로.
-LORE_NPC_AUTO_REGISTER = os.getenv("LORE_NPC_AUTO_REGISTER", "0") == "1"
 SUPPORTED_TEXT_EXTENSIONS = ['.txt', '.md', '.json', '.log', '.py', '.yaml', '.yml']
 
 # =========================================================
@@ -681,7 +671,6 @@ SUPPORTED_TEXT_EXTENSIONS = ['.txt', '.md', '.json', '.log', '.py', '.yaml', '.y
 # =========================================================
 # Memory/History Limits
 MAX_HISTORY_LENGTH = 2000             # [Anti-Gravity] Expanded History (80 -> 2000)
-MAX_DESC_LENGTH = 50                # Summary description length
 RECENT_HISTORY_FOR_ANALYSIS = 30    # Number of recent messages sent to Left Brain Analysis
 FRAME_HISTORY_DEPTH = 10            # Scene Continuity rolling window size
 
@@ -696,45 +685,24 @@ FERMENT_MAX_EMPTY_STREAK = int(os.getenv("FERMENT_MAX_EMPTY_STREAK", "6"))
                                     # [2026-09-24 감사 §3] FRESH 빈 응답·API 예외 연속 허용 횟수(파싱 실패와 별도).
                                     # 짧은 장애는 재시도로 넘기고, 닿으면 LLM 없이 코드 발췌 stub 으로 진행.
 
-# [2026-10-26 C80] 기억층 v2 — DEEP 은 색인(코드 · LLM 0), 연대기는 원경 장(엔트리 N개 → 한 장, 롤링 없음).
-#   ON: 엔트리를 안 지운다 · DEEP 압축 콜 0 · 자동 연대기(3회마다 · 10롤링) 대신 장 · 메모리 GC 호출 0 ·
-#       turn_index(턴 → 이름 · 원문 구간) 적립 · T1 재등장 근거가 색인으로 원문을 찾는다.
-#   OFF: 옛 DEEP · 연대기 갈래 그대로(바이트 동일). 관측 뒤 옛 갈래 삭제. 근거 = 파티쳇수정 C80 지도·스펙.
-MEMORY_LAYERS_V2 = os.getenv("MEMORY_LAYERS_V2", "1").strip().lower() not in ("0", "false", "off", "no")
+# [2026-10-26 C80] 기억층 v2 (상시 활성) — 장(Chapter) · turn_index · T1 색인 근거.
 CHRONICLE_SPAN = int(os.getenv("CHRONICLE_SPAN", "8"))      # 장 하나 = 장에 안 묶인 엔트리 중 가장 오래된 N개(≈6N턴)
 CHRONICLE_CHAPTER_CHARS = int(os.getenv("CHRONICLE_CHAPTER_CHARS", "2400"))  # 장 본문 저장 상한(문단 경계 절단)
 CHRONICLE_SHOW_MAX = int(os.getenv("CHRONICLE_SHOW_MAX", "3"))  # `!연대기` 가 통째로 보여 줄 최근 장 수(나머지는 내보내기)
 CHRONICLE_SLOT_CHARS = int(os.getenv("CHRONICLE_SLOT_CHARS", "700"))  # Slot 9 장 한 덩이(서사 요약 절) 상한 — 한 장이 예산을 통째로 막지 않게
 CHRONICLE_MAX_FAIL = int(os.getenv("CHRONICLE_MAX_FAIL", "3"))  # 같은 범위 장 콜 연속 실패 문턱 — 닿으면 엔트리 요약 이어 붙인 stub 장
 EMBED_BATCH_MAX = int(os.getenv("EMBED_BATCH_MAX", "100"))  # 임베딩 한 콜 상한 — 엔트리가 안 지워져 콜드 캐시 한 번에 수백 개가 갈 수 있다
-ROOT_TRIGGER_WINDOW = int(os.getenv("ROOT_TRIGGER_WINDOW", "8"))  # 루트 떡밥 = 최근 N 엔트리 memory_triggers 합집합(2단계 장부 전 임시)
-# [2026-10-26 C81] 떡밥 집 하나로 — 미해결 떡밥(열림 · 닫힘)은 장부(thread_log)만 안다. 켜면: Slot 9 머리에서 F1 떡밥(루트
-#   active_memory_triggers)을 빼고 머리 이름을 회상(Theoria 회상 메아리)으로 바로잡는다 · 루트 창 안 셈 · 게시판 Scanner 10 이
-#   장부 열린 약속 · 사안을 읽는다 · F1 떡밥 ↔ 장부 대조 관측 줄(log-only). 끄면 C80 상태 그대로. 근거 = C81 지도·스펙.
-HOOKS_LEDGER_HOME = os.getenv("HOOKS_LEDGER_HOME", "1").strip().lower() not in ("0", "false", "off", "no")
-# [2026-10-27 C82] 성장발효 — 인물 · 장소 · 세력 페이지 play 절을 쓰는 손을 하나로. 페이지가 성장 도장 뒤 등장 턴을 문턱만큼
-#   모으면 그 턴들의 원문(C80 턴 색인 → history_log)으로 한 콜(옛 heavy 정리 자리를 넓힌 것) → play 절 전부(Observed 다시 쓰기 ·
-#   항목 절 덧붙이기) · 정정 가드 · 사유 growth. 켜면 F1 은 page_patches 를 내려놓고(노트 · 부록 0) 잎 승격은 턴 색인으로 센다.
-#   MEMORY_LAYERS_V2 가 켜져 있어야 돈다(턴 색인이 원문 다리). 끄면 C81 그대로. 근거 = C82 지도·스펙.
-GROWTH_FERMENT = os.getenv("GROWTH_FERMENT", "1").strip().lower() not in ("0", "false", "off", "no")
+ROOT_TRIGGER_WINDOW = int(os.getenv("ROOT_TRIGGER_WINDOW", "8"))  # 루트 떡밥 창 크기(하위 호환 상수)
+# [2026-10-27 C82] 성장발효 (상시 활성) — 인물 · 장소 · 세력 페이지 play 절 성장.
 GROWTH_TURNS = int(os.getenv("GROWTH_TURNS", "6"))              # 인물 페이지 문턱 — 성장 도장 뒤 등장 턴 수
 GROWTH_TURNS_PLACE = int(os.getenv("GROWTH_TURNS_PLACE", "10"))  # 장소 · 세력 페이지 문턱
 GROWTH_MAX_PAGES = int(os.getenv("GROWTH_MAX_PAGES", "2"))       # 한 턴(기억 차선 꼬리)에 키우는 페이지 상한 — 오래 밀린 것부터
 GROWTH_INPUT_CHARS = int(os.getenv("GROWTH_INPUT_CHARS", "12000"))  # 성장 콜 원문 입력 상한(턴마다 나눠 쓴다, 이름 든 문단 먼저)
-WIKI_PROMOTE_MIN_TURNS = int(os.getenv("WIKI_PROMOTE_MIN_TURNS", "3"))  # 켜면 잎(모음 줄) 승격 = 턴 색인 extra 등장 턴 수
-# [2026-10-27 C83] F1 V5 — 리팩토링 4단계 정리(떡밥 · 관계 칸 빼고, 결과 상태 · 귀속 · 앎의 경계 · 화자 확인 규칙 더함).
-#   HOOKS_LEDGER_HOME 이 켜져 있을 때만(V5 는 memory_triggers 를 안 낸다). 끄면 V4 바이트 동일. 근거 = C83 지도·스펙·보고.
-FERMENT_PROMPT_V5 = os.getenv("FERMENT_PROMPT_V5", "1").strip().lower() not in ("0", "false", "off", "no")
+WIKI_PROMOTE_MIN_TURNS = int(os.getenv("WIKI_PROMOTE_MIN_TURNS", "3"))  # 잎(모음 줄) 승격 = 턴 색인 extra 등장 턴 수
 GROWTH_MAX_FAIL = int(os.getenv("GROWTH_MAX_FAIL", "3"))        # 같은 범위 성장 연속 실패(콜 실패 · hash 충돌) 문턱 — 닿으면 도장만 넘김
 GROWTH_MAX_TURNS = int(os.getenv("GROWTH_MAX_TURNS", "12"))      # 한 번 성장에 삭힐 턴 상한(오래된 쪽부터, 나머지는 다음 성장)
-GROWTH_ITEMS_SHOWN = int(os.getenv("GROWTH_ITEMS_SHOWN", "40"))  # 성장 프롬프트에 보이는 항목 절 줄 수(절마다 최근 N, 중복 판정은 전체)
-# [2026-10-29 C94] 성장발효 V2 — 성장의 일을 "칸 고쳐 쓰기"로 좁힌다. 켜면: 영어 텔레그래픽 문안 · 마일스톤(minor = 굳은 결 한 칸,
-#   major = 인용 근거가 원문에 있을 때만 · 하이 컨셉까지) · Observed = 지금 상태 대기실(상한 = 읽는 쪽 발췌 상한에서 파생) ·
-#   프롬프트엔 항목 최근 N줄만(반복 대조는 코드) · 로어 접지 = 가장 관련 있는 청크 하나 통째 ·
-#   작가 시트 인물에도 굳은 결(aspects) 렌더 줄. 끄면 C82 바이트 동일(문안 · 모델 heavy · 시간 덮기 없음). 근거 = C92 · C93 지도, C94 스펙 · 구현보고.
-GROWTH_SLOTS = os.getenv("GROWTH_SLOTS", "1").strip().lower() not in ("0", "false", "off", "no")
-# [C94 §6 실측] flash = 콜 중앙 7.5s · 추론 1.9천 자(heavy = 40~75s · 2.2만~2.4만 자), 마일스톤 판단은 heavy 와 같았다 → 기본 flash.
-#   GROWTH_ROLE · GROWTH_TIMEOUT 은 GROWTH_SLOTS 켬에서만 산다(끄면 옛 heavy 그대로). 시간 덮기는 flash 일 때만(heavy = 라우트 600).
+GROWTH_ITEMS_SHOWN = int(os.getenv("GROWTH_ITEMS_SHOWN", "40"))  # 성장 프롬프트에 보이는 항목 절 줄 수(하위 호환 상수)
+# [2026-10-29 C94] 성장발효 V2 (상시 활성) — 영어 텔레그래픽 · 칸 고쳐 쓰기(마일스톤) · Observed 대기실.
 GROWTH_ROLE = os.getenv("GROWTH_ROLE", "flash").strip().lower()      # flash(flash · tier light) | heavy(v4-pro · tier deep) — 모델과 tier 를 같이
 GROWTH_TIMEOUT = float(os.getenv("GROWTH_TIMEOUT", "120"))            # flash 성장 콜 시간 상한(실측 최대 12.4s — 느린 창 여유)
 GROWTH_TRAIT_SLOTS = int(os.getenv("GROWTH_TRAIT_SLOTS", "6"))        # 굳은 결 칸 수(저장 상한과 같다)
@@ -743,50 +711,22 @@ GROWTH_MAJOR_CHANGES = int(os.getenv("GROWTH_MAJOR_CHANGES", "3"))    # major �
 #   0.68~0.83 — 코사인 문턱은 진짜 변화를 버리고 중복은 못 잡는다. 켜면 버린 짝을 로그에 남기고 절마다 최근 40줄과만 견준다.
 GROWTH_DUP_COS = float(os.getenv("GROWTH_DUP_COS", "0"))              # 항목 의미 중복 문턱(새 줄 ↔ 기존 줄 최대 코사인), 0 = 끔
 GROWTH_ITEMS_SHOWN_V2 = int(os.getenv("GROWTH_ITEMS_SHOWN_V2", "10"))  # V2 프롬프트에 보이는 항목 절 줄 수(맥락용 — 반복 대조는 코드)
-# [2026-10-29 C95] 앎의 경계 — 무대 밖 턴. 켜면 NPC 성장 원문 블록에서 그 인물이 출석하지 않은 턴(턴 색인 present 에 없음)은
-#   `T<n> (off stage)` 머리 + 이름 든 줄만, 이름 열쇠는 `한글(영문)` 을 괄호 앞 · 안으로 편다, V2 문안 한 줄. 끄면 C94 바이트 동일.
-#   출석 저장(turn_index.present = Theoria 출석 ∪ 위치 트리 0단, 모름 = NULL)은 손잡이와 상관없이 쓴다. 근거 = C95 지도·스펙.
-GROWTH_ONSTAGE = os.getenv("GROWTH_ONSTAGE", "1").strip().lower() not in ("0", "false", "off", "no")
-# [2026-11-02 C106] 무대 밖 지난 그림(덧칠). 켜면: Mira 입력 `### LAST SEEN OFF STAGE`(장면 프레임의 흔적 · hook 에 나온 등록 이름 ·
-#   무대 위였다가 지금 0단이 아닌 사람, OFFSTAGE_SEEN_TURNS 턴 안, 가까운 순 6줄) + hook · trace 칸 끝 한 줄(1턴 전 그림은 이번 턴 빼기 ·
-#   그 전 그림은 거기서 시간이 한 일 · 같은 그림은 null). 끄면 블록 · 두 줄 0. 프레임의 onstage · offscreen_trace · narrative_hook 칸은
-#   손잡이와 상관없이 적는다. 근거 = C106 지도 · 스펙 §4 · §5.
-OFFSTAGE_SEEN_BLOCK = os.getenv("OFFSTAGE_SEEN_BLOCK", "1").strip().lower() not in ("0", "false", "off", "no")
-# [2026-11-06 C119] 추출 콜 4b NPC STATE 출석 거르기 — 무대 위 · 근처 · 이번 입력 · 직전 산문에 이름 나온 사람만(une_facade
-#   anchors["npc_state_keep"] → theoria `_build_npc_context(onstage_only=True)`). 끄면 키가 없어 옛 바이트 그대로. Mira 4b 는 무접촉.
-THEORIA_4B_ONSTAGE = True
+# [2026-11-02 C106] 무대 밖 지난 그림(상시 활성)
 OFFSTAGE_SEEN_TURNS = int(os.getenv("OFFSTAGE_SEEN_TURNS", "3") or 3)
-# [2026-11-02 C108] 감정 읽기 v2. 켜면: 감정 엔진이 Theoria primary_emotion 의 머리말(메모 앞 낱말, Plutchik 바퀴 낱말표)을
-#   +0.25 · 陰陽 씨앗 축을 +0.10 으로 읽고(spike 기준값엔 안 넣음), 욕구 바닥 ×0.5 → ×0.25, 블렌딩 이전 몫 0.7 → 0.4,
-#   Tier 1 friction 증인에서 Mira 침묵(tense/heavy)을 뺀다. 집단사고 트리거의 fear 판정도 같은 읽기. 끄면 옛 셈 그대로.
-#   근거 = 파티쳇수정/output_artifact/C108_감정다양화_지도·스펙_2026-11-02.md
-EMOTION_READ_V2 = os.getenv("EMOTION_READ_V2", "1").strip().lower() not in ("0", "false", "off", "no")
-# [2026-10-27 C85] 현재값 · 앎의 경계(리팩토링 5단계). 켜면: 항목 절 발췌 = 상대별 최신 먼저(Relationships+ · Members+),
-#   Theoria 4b 장면 인물에 페이지 Knowledge 최근 N줄, OOC 앎 편집 = 두 집(npc_knowledge + 페이지 Knowledge),
-#   성장 · Theoria 앎 문안 한 구절, T6 오해 칸 키(misbeliefs). 끄면 C83 바이트 동일. 근거 = C85 지도·스펙.
-MEMORY_CURRENT = os.getenv("MEMORY_CURRENT", "1").strip().lower() not in ("0", "false", "off", "no")
+# [2026-10-27 C85] 현재값 · 앎의 경계 (상시 활성)
 KNOW_PAGE_LINES_T1 = int(os.getenv("KNOW_PAGE_LINES_T1", "5"))   # Theoria 4b 인물당 페이지 Knowledge 줄 수(최근부터)
 KNOW_PAGE_NPCS_T1 = int(os.getenv("KNOW_PAGE_NPCS_T1", "6"))     # 그 줄을 붙일 장면 인물 상한(장면 순서)
 KNOW_PAGE_LINE_CHARS = int(os.getenv("KNOW_PAGE_LINE_CHARS", "200"))  # 그 줄 하나 글자 상한(넘으면 …)
-# [2026-10-27 C85 D2] 같은 장면 NPC 앎 전파(would_share → 다른 인물 suspects `(via A)`). 레티어스 "그럼 끄자" — 기본 끔.
-#   1 = 옛 전파 그대로. 원문에 말한 장면이 없어도 "말해 줬다"를 지어내서 끈다(확인된 말 · 엿들음은 Theoria 가 매 턴 가른다).
-KNOWLEDGE_PROPAGATE = os.getenv("KNOWLEDGE_PROPAGATE", "0").strip().lower() not in ("0", "false", "off", "no")
-# [2026-10-27 C86] 발효 트리거 v2(리팩토링 6단계). 켜면: 렌더 원문 창 = 안 삭힌 원문 전부(공백 0), 발효 = 안 삭힌 원문이
-#   UNFERMENTED_MAX 개 또는 UNFERMENTED_MAX_CHARS 자를 넘을 때, 자르는 자리 = 턴 경계(되도록 장소 · 작중 시간 장면 경계),
-#   최근 UNFERMENTED_MIN 개는 늘 원문으로 남긴다. 중요도 유예 · 죽은 GC 안 씀. 끄면 C85 그대로. 근거 = C86 지도·스펙.
-FERMENT_TRIGGER_V2 = os.getenv("FERMENT_TRIGGER_V2", "1").strip().lower() not in ("0", "false", "off", "no")
+# [2026-10-27 C86] 발효 트리거 v2 (상시 활성)
 UNFERMENTED_MIN = int(os.getenv("UNFERMENTED_MIN", "12"))            # 발효 뒤 남기는 최소 원문(메시지) = 렌더가 늘 보는 최근 몫
 UNFERMENTED_MAX = int(os.getenv("UNFERMENTED_MAX", "24"))            # 넘으면 발효(레티어스 D1 가)
 UNFERMENTED_MAX_CHARS = int(os.getenv("UNFERMENTED_MAX_CHARS", "40000"))  # 글자로도 — 넘으면 개수와 상관없이 발효
 FERMENT_CHUNK_MIN = int(os.getenv("FERMENT_CHUNK_MIN", "6"))         # 한 번에 삭히는 최소 메시지(개수로 걸렸을 때)
 FERMENT_CHUNK_MAX = int(os.getenv("FERMENT_CHUNK_MAX", "0"))         # 한 번에 삭히는 최대 메시지. 0 = 없음(레티어스: 양을 자르지 말고 F1 출력 상한을 푼다)
-FERMENT_MAX_OUTPUT_TOKENS = int(os.getenv("FERMENT_MAX_OUTPUT_TOKENS", "32768"))  # F1 출력 상한(켜면 이것 · 끄면 옛 8192). 사실상 없음 —
+FERMENT_MAX_OUTPUT_TOKENS = int(os.getenv("FERMENT_MAX_OUTPUT_TOKENS", "32768"))  # F1 출력 상한. 사실상 없음 —
 #   칸을 비우면 "무제한"이 아니라 제공자 기본값(4k대)이 걸려 오히려 잘린다(ANALYSIS_MAX_OUTPUT_TOKENS_HEAVY 주석 09-02). 로어 분석 · 라우터와 같은 값.
 SCENE_GAP_MINUTES = int(os.getenv("SCENE_GAP_MINUTES", "180"))       # 작중 시간이 이만큼 건너뛰면 장면 경계
 RENDER_WINDOW_MAX_CHARS = int(os.getenv("RENDER_WINDOW_MAX_CHARS", "60000"))  # 렌더 원문 창 안전 상한 — 최근 UNFERMENTED_MIN 개는 이 상한과 상관없이 싣는다(옛 창도 늘 12)
-
-# UI/Display
-NPC_PREVIEW_LIMIT = 5               # Max NPCs shown in preview
 
 # =========================================================
 # World Manager Constants
@@ -805,9 +745,7 @@ TIME_SLOT_HOURS = {
 }
 DEFAULT_WEATHER_TYPES = ["맑음", "흐림", "비", "안개", "돌풍"]
 
-# [2026-09-25 스레드 장부] 약속·사안 장부(thread_ledger.py). 스펙 state_v10/thread_ledger_spec_v0.1_2026-09-25.md
-#   끄면: 배치 스키마 threads 줄·Slot 29 블록·Theoria 4c·루카 줄 전부 무동작(옛 active_threads 로 폴백 없음).
-THREAD_LEDGER = os.getenv("THREAD_LEDGER", "1") not in ("0", "false", "False")
+# [2026-09-25 스레드 장부] 약속·사안 장부(thread_ledger.py) — 정식 확정(스위치 제거).
 THREAD_EXTRACT_MAX = 15          # 배치 입력 장부 줄 수(열림·멈춤, 최근 활동순)
 THREAD_RENDER_MAX = 6            # 약속 · 사안 줄 수(Slot 15 진행 중 블록 · C74 판4 — 옛 Slot 29)
 THREAD_TITLE_MAX = 40            # 라벨 길이(렌더엔 라벨만 — 인용 0)
@@ -848,14 +786,6 @@ DEFAULT_LORE = "기본 세계관: 어두운 도시, 수수께끼의 사건들...
 CALENDAR_DAYS_PER_MONTH = 30
 CALENDAR_MONTHS_PER_YEAR = 12
 CALENDAR_DAYS_PER_YEAR = CALENDAR_DAYS_PER_MONTH * CALENDAR_MONTHS_PER_YEAR  # 360
-CALENDAR_DAYS_PER_WEEK = 7  # 발효 시스템 연동용 (3단계)
-
-
-# Time Settings
-TICK_DURATION_MIN = 1   # Minutes (Micro-pacing enabled)
-TICK_DURATION_MAX = 5   # Minutes
-
-TIME_TICKS_PER_SLOT = 240  # 4 hours / 1 min = 240 ticks
 
 # Time Flow v5 — 장면별 시간 규칙. 1틱=2분. 렌더러에 시간 감각 전달용.
 SCENE_TIME_RULES = {
@@ -869,9 +799,6 @@ SCENE_TIME_RULES = {
 
 # Doom Max
 DOOM_MAX = 100
-
-# (DOOM_INCREASE_* / DOOM_DICE_BASELINE 제거 2026-06-25 — 옛 파멸-모델 잔재, 0소비)
-NEMESIS_THRESHOLD = -10  # ⚠ 미배선 (2026-07-06 감사): 소비자 0 — 튜닝해도 아무 효과 없음
 
 # =========================================================
 # Doom Chapter Volume — Phase × Lens × Scene 결합
@@ -915,11 +842,6 @@ CLOCK_COMPLETE_DOOM = {4: 2, 6: 3, 8: 4}  # 완성(이벤트 발화)→상승. 1
 # Clock Defense Rewards (→ primary vigor/composure axis)
 CLOCK_MITIGATE_REWARD = 1           # 시계 1칸 감소당 활력/평형 +1
 CLOCK_RESOLVE_REWARD = {4: 2, 6: 3, 8: 5}  # 시계 해결 시 segments별 보상
-# [2026-10-28 C89] 시계 감지 문(손잡이 — 끄면 옛 동작). 스펙 파티쳇수정/output_artifact/C89_목표·시계감지_지도·스펙_2026-10-27.md
-CLOCK_SEEN_GATE = True             # ㄴ Theoria clock_new.seen=foreseen 버림 · clock_updates.by=planned 버림
-CLOCK_OPPORTUNITY_RETIRED = True   # ㄹ 새 시계의 doom_on_complete 음수(기회) → 0(타이머). PC가 쫓는 것은 목표
-CLOCK_HYBRID_RETIRED = True        # ㅂ 새 시계 tick_mode hybrid → action. 자동 진행은 time 을 고른 것만
-CLOCKS_ENDED_ON_PAGE = True        # ㅁ 렌더 뒤 배치 world_state.clocks_ended → 그 시계 averted(걸린 목표 +1 · 해소 보상)
 
 # (JUDGMENT_DOOM_DELTA / DOOM_DICE_MODIFIER_STEP 제거 2026-06-25 — 옛 파멸-모델 잔재(0소비). 판정→doom 폐기, JUDGMENT_CONSEQUENCES가 대체.)
 
@@ -1048,7 +970,6 @@ ASPECTS_DIRECTIVES = {
 # =========================================================
 # Inventory System (N2 — 아이템 영속 + 인벤토리 검증)
 # =========================================================
-INVENTORY_SLOT_CAP = 4  # 인벤토리 고정 4칸
 # [notebook v2 2026-09-06] LLM이 쓰는 [메모] 줄('>' 색)의 상한. 킬스위치가 아니라 상한 상수다 —
 # 유저 줄('-')은 이 상한과 무관하게 전부 보존된다. 초과 시 오래된 LLM 줄부터 탈락.
 NOTEBOOK_LLM_MEMO_MAX = 12
@@ -1090,15 +1011,6 @@ APPEND_LOG_FEED = True
 #   렌더를 잡지 않는 것이 우선이라 짧다. `!다시` 가 쓰는 45.0(orchestration.retry_last)과 다른 수인 이유가 그것이다.
 #   [2026-10-24 C74 W1-9] 옛 주석은 "10.0" — 코드는 45.0 이다.
 EXPR_DRAIN_TIMEOUT = 3.0
-# ⚠ 미배선 (2026-07-06 감사): 소비자 0 — 실제 아이템 영속은 notebook [소지품] 라인
-# (cognition item_usage → add/remove_item_to_sojipin)이 담당. 참고 테이블로 보존.
-ITEM_PERSISTENCE_RULES = {
-    "consumable": "remove_on_use",
-    "weapon": "persist",
-    "armor": "persist",
-    "quest": "persist_until_complete",
-    "misc": "persist",
-}
 
 # =========================================================
 # Vector Search (N3 — 시맨틱 로어 검색)
@@ -1115,8 +1027,7 @@ VECTOR_MIN_SCORE = 0.2     # [1M remap] 0.3→0.2 (관련도 문턱 낮춰 더 a
 MEMORY_SCORE_W_SIMILARITY = 0.4
 MEMORY_SCORE_W_RECENCY = 0.35
 MEMORY_SCORE_W_IMPORTANCE = 0.25
-# [F1 2026-07-18] 발효 회상 evidence gate (FLASHBACK 이식 — Contract-First 조작화)
-MEMORY_EVIDENCE_GATE = True
+# [F1 2026-07-18] 발효 회상 evidence gate (상시 활성)
 MEMORY_GATE_HIGH_SIM = 0.55       # 이 이상 벡터 유사도면 토큰 증거 없이도 통과
 MEMORY_GATE_MIN_OVERLAP = 1       # 최소 쿼리-엔트리 토큰 겹침 (구체 증거)
 MEMORY_GATE_RECENT_KEEP = 2       # 최신 K개 엔트리는 게이트 면제 (장면 꼬리 보장)
@@ -1231,9 +1142,7 @@ MAX_RETRY_COUNT = 3
 RETRY_BACKOFF_BASE = 1.0
 RETRY_BACKOFF_MAX = 8.0
 RETRY_DELAY_SECONDS = 1
-MAX_ARCHIVE_DISPLAY = 3
 MAX_HISTORY_FOR_CHRONICLE = 50
-EMPTY_QUEST_MEMO_MSG = "No active quests or memos."
 
 # Quest staleness archive: 마지막 진행으로부터 N턴 이상 멈춘 active 퀘스트는 archive로 조용히 이동.
 # une_facade의 8턴 directive softening은 유지 — 8~11턴 사이에는 약화된 채 살아있고, 12턴에 archive.
@@ -1627,9 +1536,6 @@ LEGACY_TAG_MAP = {
     "신속": "haste",
 }
 
-NEGATIVE_STATUS_EFFECTS = {k: v["severity"] for k, v in STATUS_EFFECTS.items() if v["type"] == "debuff"}
-POSITIVE_STATUS_EFFECTS = {k: 1 for k, v in STATUS_EFFECTS.items() if v["type"] == "buff"}
-
 # SEVERITY_DOOM_IMPACT 제거 (2026-07-06 감사): 소비자 0 — status-impact→doom
 # 라인(D-1)이 이미 잘린 뒤 남은 테이블.
 
@@ -1869,40 +1775,6 @@ def build_mechanic_profile(narrative_tone: list, style_tech: list = None) -> dic
     }
 
 
-# =========================================================
-# Genre Doom Sources (서사 긴장도 변동 사유 — Flash 참조용)
-# =========================================================
-# 곡선/단계 시스템은 LENS_DOOM_PHASE_RANGES + LENS_DOOM_ATMOSPHERE로 통합.
-# 이 표는 Flash가 doom delta 결정 시 "어떤 사건이 doom을 변동시키는가" 참조.
-
-GENRE_DOOM_SOURCES = {
-    "cosmic_horror": {
-        "increase": ["판정 실패", "이변", "밤 시간대", "고립", "정보 획득(진실)"],
-        "decrease": ["이변 대응 성공", "안전지대 확보", "동료 합류", "의미 체계 재구축"],
-    },
-    "romance": {
-        "increase": ["오해 발생", "라이벌 등장", "비밀 노출 위기", "친밀감 급진전", "질투 트리거"],
-        "decrease": ["오해 해소", "진심 전달 성공", "신뢰 확인", "일상 공유"],
-    },
-    "comedy": {
-        "increase": ["거짓말 추가", "목격자 증가", "이중 약속", "정체 노출 위기"],
-        "decrease": ["성공적 수습", "오해가 우연히 풀림", "공범 확보"],
-    },
-    "noir": {
-        "increase": ["증거 노출", "배신", "새 관계자 등장", "시간 압박"],
-        "decrease": ["증거 은폐 성공", "정보원 확보", "추적자 따돌림"],
-    },
-    "action": {
-        "increase": ["적 증원", "장비 손상", "민간인 위험", "시간 압박"],
-        "decrease": ["전략적 후퇴 성공", "아군 합류", "적 약점 발견"],
-    },
-    "slice_of_life": {
-        "increase": ["일정 충돌", "예상치 못한 방문자", "소문", "오해 누적"],
-        "decrease": ["대화로 해소", "일상 회복", "소소한 성취"],
-    },
-}
-
-
 def get_lens_phase(doom_value: int, lens: str = "default") -> str:
     """doom value → 페이즈 라벨(起承轉結間) 변환. lens별 boundary 다름."""
     ranges = LENS_DOOM_PHASE_RANGES.get(lens, LENS_DOOM_PHASE_RANGES["default"])
@@ -1970,161 +1842,57 @@ COMPOSURE_STAGES = {
     3: {"name": "붕괴", "emoji": "🫥", "range": (0, 15), "desc": "정신이 무너진 상태입니다."},
 }
 
-# ⚠ 미배선 (2026-07-06 감사): 소비자 0 — 실제 primary axis는 렌즈 계열
-# LENS_PRIMARY_RESOURCE → build mechanic(primary_resource) 경로가 결정. 여길 고쳐도 무효.
-GENRE_PRIMARY_RESOURCE = {
-    "cosmic_horror": "vigor",
-    "action": "vigor",
-    "romance": "composure",
-    "comedy": "composure",
-    "noir": "composure",
-    "slice_of_life": "composure",
-}
-
-# Genre-Specific Disruption Axis (이변 교란 설정)
-# Phase 3: Anomaly 장르 교란 엔진
-# ⚠ 미배선 (2026-07-06 감사): 소비자 0 — 실제 disruption_axes는 렌즈 계열(mechanic dict)이 공급.
-GENRE_DISRUPTION_AXIS = {
-    "cosmic_horror": {
-        "primary_axis": "vigor",
-        "defense_stat": "vigor",
-        "defense_theory": "Continuum+TMT",
-        "trigger_bonus": 10,
-        "secondary_ratio": 0.3,
-        "desc": "공포와 존재적 위협이 체력과 의지를 갉아먹는다",
-    },
-    "romance": {
-        "primary_axis": "composure",
-        "defense_stat": "composure",
-        "defense_theory": "Nunchi+Chaemyeon",
-        "trigger_bonus": -5,
-        "secondary_ratio": 0.3,
-        "desc": "감정적 혼란과 사회적 압박이 평형을 흔든다",
-    },
-    "comedy": {
-        "primary_axis": "composure",
-        "defense_stat": "composure",
-        "defense_theory": "Chaemyeon+Goffman",
-        "trigger_bonus": 5,
-        "secondary_ratio": 0.2,
-        "desc": "체면 위기와 상황 폭주가 평형을 시험한다",
-    },
-    "noir": {
-        "primary_axis": "composure",
-        "defense_stat": "composure",
-        "defense_theory": "ToM+CoK+Statement",
-        "trigger_bonus": 0,
-        "secondary_ratio": 0.3,
-        "desc": "심리적 압박과 진실의 무게가 평형을 갉아먹는다",
-    },
-    "action": {
-        "primary_axis": "vigor",
-        "defense_stat": "vigor",
-        "defense_theory": "Prospect+BATNA",
-        "trigger_bonus": 5,
-        "secondary_ratio": 0.3,
-        "desc": "물리적 위협과 전장의 혼란이 활력을 소모시킨다",
-    },
-    "slice_of_life": {
-        "primary_axis": "composure",
-        "defense_stat": "composure",
-        "defense_theory": "Lazarus+Reactance",
-        "trigger_bonus": -10,
-        "secondary_ratio": 0.2,
-        "desc": "일상의 변화와 자율성 위협이 평형을 흔든다",
-    },
-}
-
 # NPC Autonomous Behavior (Phase 7)
 NPC_AUTONOMOUS_ENABLED = True
 
 # =========================================================
 # V10 — 상태 우선 아키텍처 플래그
 # =========================================================
-# Sprint 1 관계 플래그(V10_RELATIONS_READ_FROM_SQLITE)는 2026-09-15 관계 통합으로 삭제 —
-#   관계는 relations 엣지 하나뿐이라 JSON 폴백 경로 자체가 없다.
-# Sprint 2-A: NPC 지식(npc_knowledge) / 2-B: NPC 본체(npcs).
-# 2026-06-10 셋 동시 ON (사용자 결정): 도메인 독립 + lazy migration이라 빈 테이블에서도 안전
-# (첫 읽기는 JSON 폴백 → 자동 이주). 문제 시 셋 다 False로 즉시 V9 복귀.
-V10_KNOWLEDGE_READ_FROM_SQLITE = True
-V10_NPCS_READ_FROM_SQLITE = True
-# Sprint 3 Phase 3 (2026-09-05): fermented/deep 읽기를 SQLite에서. JSON 키는 dual로 계속 씀(P4 전까지).
-# False = 읽기 JSON(현행). 테이블은 _sync_history_domain 미러로 이미 채워져 있어 ON이 안전. 문제 시 이 줄 False.
-V10_HISTORY_READ_FROM_SQLITE = True
-# Sprint 3 Phase 4 (2026-09-05): 세 키(fermented_history·deep_memory·deep_memory_data)를
-# JSON에서 뺀다 — 행이 정본. save_domain 이음매(_route_history_keys_to_rows)가 라우팅한다.
-# False = P3 상태(dual)로 즉시 복귀(행은 계속 씀, JSON에도 다시 쌓임).
-# ★ V10_HISTORY_READ_FROM_SQLITE=True 전제 — STRIP만 켜면 읽을 곳이 사라진다.
-V10_HISTORY_STRIP_JSON = True
-# Sprint 4: 막간 장부 (침묵 틱) — 장면 밖 NPC 행적을 코드로 전진시켜 기록.
-# 발화 0/콜 0/루프 0. OFF = 완전 무동작. spec: v10_sprint4_interim_ledger_spec.md
-# 2026-06-11 ON (스모크 35케이스 PASS 후). 문제 시 이 줄 False = 즉시 완전 무동작.
-V10_INTERIM_LEDGER = True
-# [V10 적립 활용] 발효 압축 시, 그 청크 턴범위의 감정/태도/페이즈 호(弧)를 코드로 뽑아
-# 발효 프롬프트에 보조 주입(콜 0, 영어 텔레그래픽=echo-safe). graceful-empty: 장부 비면 무주입,
-# 데이터 쌓이는 만큼 자동 활성. 문제 시 이 줄 False = 즉시 무동작.
-# 2026-06-19 ON (사용자 결정 — 장부 적립 중, graceful-empty라 위험 0).
-V10_ARC_DIGEST_FERMENT = True
+# [2026-11-26 정리] 관계·NPC·지식·발효/deep 저장소, 막간 장부, 아크 다이제스트, 발효 인용/회상 계약/선택 v2/출처 원장/계보/GC 보호 — 전부 정식 확정(스위치 제거).
 
-# [2026-09-13 S0] 발효 인용 게이트 — 프롬프트 evidence 요청 + 코드 substring 판정 + 시제/확신 필드.
-#   OFF = 종전 동작 그대로(프롬프트·엔트리·로그 무변경).
-V10_HISTORY_EVIDENCE = True           # 09-13 S0 스모크 51/51 GREEN → ON
+# [2026-09-13 S0] 발효 인용 게이트 상수
 FERMENT_EVIDENCE_MAX_PER_BLOCK = 2    # important 블록당 인용 상한
 FERMENT_EVIDENCE_MAX_CHARS = 160      # 인용 1개 상한(정규화 후). 하한 2
 FERMENT_OUTPUT_CAP_WARN_RATIO = 0.95  # 출력 예산 대비 경고 임계(LIBRA 42641)
 
-# [2026-09-13 S2] T1 재등장 인물 원문 근거 + F2 원문 승격. V10_HISTORY_EVIDENCE 하위.
+# [2026-09-13 S2] T1 재등장 인물 원문 근거 + F2 원문 승격
 RECALL_EVIDENCE_MAX_NPCS = 3
 RECALL_EVIDENCE_ROWS_PER_NPC = 2
 RECALL_EVIDENCE_LINE_CHARS = 200
 RECALL_EVIDENCE_SEARCH_LIMIT = 4
 
-# [2026-09-13 S1] Slot 9 읽기 계약 보강·꼬리표·시간순 구획·회상 영수증. OFF = 종전 렌더 바이트 동일.
-MEMORY_READ_CONTRACT = True
+# [2026-09-13 S1] Slot 9 읽기 계약·회상 영수증
 MEMORY_TRACE_MIN_TOKEN_LEN = 2   # ④→① 흔적 겹침에서 세는 토큰 최소 길이
 
-# [2026-09-13 S3] 회상 선택 산수 v2. OFF = S1 상태 그대로.
-MEMORY_SELECT_V2 = True
+# [2026-09-13 S3] 회상 선택 산수 v2 (상시 활성, 그리디 채움 포함)
 MEMORY_PAST_INTENT_MARKERS = ("언제", "그때", "그 때", "전에", "했었", "기억나", "기억 나", "처음에", "지난", "예전", "옛날", "그날", "그 날")
 MEMORY_PAST_RECENCY_CAP = 0.06          # 과거 의도면 w_rec <= 이 값(LIBRA 30098)
 MEMORY_LADDER_CHARS = (5000, 6500, 8400)  # 에피소드 예산 사다리(자). 마지막 = 종전 상한
 MEMORY_LADDER_MIN_REL_SCORE = 0.6       # 다음 후보 점수 >= 상위 점수 x 이 값일 때만 확장
-MEMORY_GREEDY_FILL = True               # 미적합 엔트리를 건너뛰고 더 작은 후보로 채움
 MEMORY_STABILITY_BONUS = 0.025          # 지난 턴 실제 주입된 엔트리 가산(HAYAKU 29149)
 MEMORY_STABILITY_TTL_SEC = 600
 MEMORY_JOINT_QUERY_TAIL = 2             # 키워드 쿼리에 붙일 직전 메시지 수(벡터 경로와 동일)
 
-# [2026-09-13 S4] 루카 과거형 질문 -> history_log 발췌. V10_HISTORY_EVIDENCE 하위.
-#   마커는 MEMORY_PAST_INTENT_MARKERS(S3) 공유 — 여기서 재정의하지 않는다.
+# [2026-09-13 S4] 루카 과거형 질문 -> history_log 발췌
 LUKA_RECALL_ROWS = 6
 LUKA_RECALL_CHARS = 1200
 LUKA_RECALL_LINE_CHARS = 160
 LUKA_RECALL_KEYWORDS = 3
 
-# [2026-09-14 S5a] 지식 사실 출처 원장 + 영속 감사 각주. OFF = 쓰기·각주 모두 없음.
-V10_FACT_SOURCES = True            # 09-14 S5a 스모크 81/81 GREEN → ON
+# [2026-09-14 S5a] 지식 사실 출처 원장 + 영속 감사 각주
 FACT_SOURCE_FACT_CHARS = 200     # fact_norm 저장 상한(정규화 후)
 FACT_SOURCE_AUDIT_MAX = 20       # 감사 각주 조회 상한(항목 수)
 
-# [2026-09-14 S5b] 계보 잔여(E12 기각 전파 · E14 Observed 가산성 · F3 GC 보호).
-#   전부 바닥(표시·감점·복원) — 삭제·드롭 0. OFF = 종전 바이트 동일.
-MEMORY_LINEAGE = True            # 09-14 S5b 스모크 73/73 GREEN → ON
+# [2026-09-14 S5b] 계보 잔여(E12 기각 전파 · E14 Observed 가산성 · F3 GC 보호 — 상시 활성)
 MEMORY_UNGROUNDED_PENALTY = 0.85        # E12: 인용을 하나도 못 댄 important 블록의 엔트리 점수 배율
 MEMORY_UNGROUNDED_MARK = "(미검증)"      # E12: Slot 9 렌더 꼬리 · 패치 content 머리
-WIKI_OBSERVED_ADDITIVE = True           # E14: Observed upsert를 문장 단위 병합으로(누락 보존, retract만 삭제)
-WIKI_OBSERVED_KEEP_ORDER = "new_first"  # 병합 순서: F1이 낸 본문 먼저, 보존 문장 뒤
-MEMORY_GC_PROTECT = True                # F3: 보호 항목을 GC 결과에 복원
+WIKI_OBSERVED_KEEP_ORDER = "new_first"  # 병합 순서: F1이 낸 본문 먼저, 보존 문장 뒤 (E14 가산 병합 상시)
 
-# [2026-09-14 W1] 내부 위키 페이지. OFF = 테이블은 생겨도 쓰기·읽기 0.
-#   설계: memory_lore/internal_wiki_spec_2026-09-14.md §2·§3·§4·§7 / 지시서 wiki_w1_pages_todo.
-#   W1 범위 = character 페이지만(생산자가 있는 kind). 나머지 kind는 테이블·API만 받는다(W2).
-WIKI_PAGES = True             # 09-14 W1 스모크 117/117 + 회귀 63 GREEN → ON
-# [2026-09-16 레티어스] 저장 캡 없음 — 아래 두 값은 더 이상 저장 거부·절단에 쓰지 않는다(스모크 픽스처 크기 기준으로만 잔존).
+# [2026-09-14 W1~W5] 내부 위키 페이지 · 패치 · 컴파일 · 장소/세력 · 벡터 — 정식 확정(스위치 6종 제거).
+# [2026-09-16 레티어스] 저장 캡 없음 — 아래 값은 더 이상 저장 거부·절단에 쓰지 않는다(스모크 픽스처 크기 기준으로만 잔존).
 #   lore 절(작가 원문)은 정본이라 절단 불가, Observed는 grow_sheet 정리 콜(+250자)이 길이 관리.
 WIKI_PAGE_MAX_CHARS = 16000
-WIKI_TEXT_SECTION_MAX_CHARS = 4000
 WIKI_ITEM_SECTION_MAX = 60
-WIKI_KINDS = ("character", "location", "faction", "item", "concept", "other")
 WIKI_LORE_SECTIONS = {"character": ("Identity", "Core Traits", "Aside", "Direction", "Relationships", "Secrets", "Background", "Notes"),
                       "location": ("Identity", "Layout"), "faction": ("Identity", "Stance"), "item": ("Identity",),
                       "concept": ("Body",), "other": ("Body",)}
@@ -2135,18 +1903,12 @@ WIKI_PLAY_SECTIONS = {"character": ("Observed", "Relationships+", "Knowledge", "
                       "concept": ("Entries", "Observed", "History"), "other": ("Observed", "History")}
 WIKI_ITEM_SECTIONS = ("Relationships+", "Knowledge", "History", "Members+", "Entries")   # 항목 절(줄 단위), 나머지는 텍스트 절
 
-# [2026-09-14 W2] F1 발효가 페이지 play 절을 패치한다. OFF = 프롬프트·엔트리·행 종전 동일.
-#   설계 §4(F1 행·패치 적용·되감기·영수증) / 지시서 wiki_w2_patches_todo. WIKI_PAGES 하위.
-WIKI_PATCHES = True           # 09-14 W2 스모크 81/81 + 회귀 64 GREEN → ON
+# [2026-09-14 W2] F1 발효 페이지 play 절 패치 상한
 WIKI_PATCH_MAX_PAGES = 6          # 한 발효에서 노트를 주고 패치를 받는 페이지 상한(청크 entities 상위)
 WIKI_PATCH_NOTE_CHARS = 1500      # 페이지당 F1 입력 노트 상한(play 절 발췌)
 WIKI_PATCH_MAX_PER_PAGE = 3       # 페이지당 패치 절 상한
 
-# [2026-09-14 W3a] 위키 play 절 분배(독자별 컴파일러, LLM 0콜). OFF = 세 입 모두 종전 문자열 바이트 동일.
-#   설계 §5(독자별 섹션 프로파일·렌더·영수증) / 지시서 wiki_w3a_compile_todo. WIKI_PAGES 하위.
-#   W3a = 직접 시드(이름)만. 벡터 시드·두 레인 예산 공유·cache.db는 W3b.
-WIKI_COMPILE = True          # 09-14 W3a 스모크 77/77 + 회귀 65 GREEN → ON
-WIKI_COMPILE_EXCERPT_CHARS = 600
+# [2026-09-14 W3a] 위키 play 절 분배(독자별 컴파일러, LLM 0콜)
 WIKI_COMPILE_PROFILES = {   # 독자 -> (허용 절 순서, 페이지당 절 발췌 상한, 총 상한)
     # [2026-09-14 W5] `Members+`(faction 항목 절) + 투영 절 `Occupants`·`Layout`(location, 저장 0)
     #   추가. character 페이지엔 이 절들이 아예 없으므로 W5 OFF면 출력 바이트는 종전과 같다.
@@ -2160,9 +1922,7 @@ WIKI_COMPILE_PROFILES = {   # 독자 -> (허용 절 순서, 페이지당 절 발
 WIKI_COMPILE_MAX_PAGES = 6
 WIKI_COMPILE_HISTORY_LINKS = 3
 
-# [2026-09-14 W5] 장소·세력 페이지. 뿌리·부모만 페이지, 잎은 모음의 한 줄. OFF = 종전 바이트 동일.
-#   설계 §3·§4·§5 / 지시서 wiki_w5_places_factions_todo. WIKI_PAGES 하위.
-WIKI_PLACES = True           # 09-14 W5 스모크 75/75 GREEN → ON
+# [2026-09-14 W5] 장소·세력 페이지. 뿌리·부모만 페이지, 잎은 모음의 한 줄.
 WIKI_LOC_PAGE_TYPES = ("region", "area")     # 개별 페이지 자격 노드 타입(room 제외)
 WIKI_PROMOTE_MIN_PATCHES = 3                 # 모음 줄이 이 횟수 패치를 받으면 페이지 승격
 WIKI_AGGREGATE_PAGES = {"location": "장소 모음", "faction": "세력 모음"}   # kind concept, source lore
@@ -2170,8 +1930,6 @@ WIKI_TURNLOG_EXTRA_MAX = 4                   # 턴당 extra_entities 상한(장�
 CHANNEL_CACHE_FILE = "cache.db"   # [2026-09-14 W3b] 채널 폴더의 재생성 가능 캐시 DB(절 벡터)
 
 # [2026-09-14 W3b] 섹션 벡터 시드 + 두 레인 예산 공유. 상수는 바닥(보장)이지 문턱이 아니다.
-#   설계 §5·§9 / 지시서 wiki_w3b_vectors_todo. WIKI_COMPILE 하위. 새 LLM 콜 0(임베딩만).
-WIKI_VECTORS = True          # 09-14 W3b 스모크 55/55 + 회귀 GREEN → ON
 WIKI_VEC_MIN_SCORE = 0.12         # FLASHBACK 바닥. 이 아래는 시드 후보에서 제외(직접 시드는 무관)
 WIKI_VEC_TOP_PAGES = 4            # 벡터 시드로 더할 페이지 상한(직접 시드와 별도)
 WIKI_VEC_SECTION_CHARS = 2000     # 절 본문 임베딩 입력 절단(앞부분)
@@ -2185,12 +1943,7 @@ WIKI_VEC_BATCH = 32               # 한 턴에 임베딩할 절 수 상한(나�
 #           전이 이벤트만 쌓이므로 더 성김 → 800).
 SOMA_PERSIST_MIN_TURNS = 2
 SOMA_LOG_KEEP = 800
-# [V10 지식 lite] npc_knowledge의 suspects/misbeliefs(의심·오해) 버킷 — 저장/추출은 무위험(상시),
-# 이 플래그는 *주입/전파-state*(읽기경로 변경: "A는 X를 의심한다" 산문 주입, knows→hearer suspects 착지)만 게이트.
-# 저장 스키마는 항상 쌓이고(populate 무조건), 이 플래그는 전파(knows→suspects 착지)+주입(iceberg suspects 렌더)만 게이트.
-# graceful-empty(버킷 빈 동안 무동작) + echo-safe(영어 텔레그래픽, 기존 knows/false_beliefs 주입과 동일 register).
-# 2026-06-19 ON (사용자 "바로 배선"). 문제 시 이 줄 False = 전파/주입 즉시 무동작(저장은 유지).
-V10_KNOWLEDGE_BOUNDARY_INJECT = True
+# [V10 지식 lite] npc_knowledge suspects(의심·불확실) 주입 — 정식 확정(스위치 제거).
 
 # I축(재정착): cadence_echo 턴-간 verbatim 후렴 되먹임. 2026-06-24 ON (추론ON도 cross-turn recall은 못 잡음 — 산문6 실증).
 # False = 탐지·로그는 유지, 다음턴 주입만 무동작.
@@ -2201,11 +1954,6 @@ CADENCE_ECHO_INJECT = True
 # 검증된 반복 억제 계보(엠대쉬 미러 트림, 07-08 루프차단기). 저장본·플레이어 노출본은 무손상.
 # False = 탐지·로그·넛지는 유지, 스크럽만 무동작(1줄 롤백).
 ECHO_SCRUB = True
-
-# [2026-08-11 S31 꼬리주입 오프] Slot 31(직전 응답 500자 꼬리) 주입 게이트.
-# S27과 동병 소급: 원문은 히스토리 마지막 assistant에 전문으로 실리고 방어 3종도 그쪽에
-# 동일 적용 — 이중 주입은 비용+저미기 미러링 벡터만 더함. True = 구 동작 복귀(기계 휴면 보존).
-SLOT31_TAIL_INJECT = False
 
 # =========================================================
 # [2026-10-23 탈옥 통합] 인가 한 층 — 문답(C1) · 세션 목적 강화문(C5 warrant)
@@ -2226,12 +1974,8 @@ RENDER_SESSION_PURPOSE_WARRANT = os.getenv("RENDER_SESSION_PURPOSE_WARRANT", "0"
 # 원칙: 렌더러가 받는 감정을 "정체(what it is)"에서 "압력(what it does)"으로.
 #       감정 벡터(emotion_engine)는 말하지 않고 **밸브**로 일한다(선별·노출량).
 # =========================================================
-# 서사 콜 psyche_narrative에 pressure(drives/cannot) 요청·병합. False = 스키마 미요청(구 동작).
-PRESSURE_SUPPLY = True
 # [2026-09-15 §12] 압력 방출 on/off 플래그 삭제 — True 경로만 남음(Slot 14 압력 방출 상시,
-#   emotion_engine 라벨 노출 롤백 경로 폐기).
-# deep_read 렌더러 방출. True = 구 경로 유지(롤백용). 신설계 기본 = False(상류 전용).
-DEEPREAD_EMIT = False
+#   emotion_engine 라벨 노출 롤백 경로 폐기). [2026-11-26] PRESSURE_SUPPLY·DEEPREAD_EMIT 은퇴.
 
 # 포어그라운드 상한 — 2 확정(대비는 개수가 아니라 비율에서 나옴 + V4 전량이행 성향 방어).
 # 유저가 직접 지목·대화한 NPC는 이 상한을 넘어 강제 fg.
@@ -2256,7 +2000,6 @@ ICEBERG_MIRROR_ENABLED = True
 #   FRAGMENT_ROLL_CAP·FRAGMENT_COST_MAX 퇴역.
 # type enum 은 **한 곳** — theoria action_meta.type 이 읽는다(좋은 상태의 행동 종류 매칭에도 쓴다).
 ACTION_TYPES = ("combat", "social", "exploration", "stealth", "survival", "crafting", "general")
-FRAGMENT_VALUE_KEYS = ("edge",)
 FRAGMENT_ORIGINS = ("sheet", "play")
 
 
@@ -2300,15 +2043,6 @@ def get_passive_modifiers(passive) -> dict:
 # [2026-10-15 C42] Item Theory Tag System 퇴역 — ITEM_KEYWORD_MODIFIERS · _roll_keys_only · get_item_modifiers 삭제.
 #   소지품은 Theoria 가 이번 행동에 쓰는 것을 이름 그대로 집고(action_meta.active_items) 코드가 소지를 확인해
 #   하나당 +1 로 센다. 옛 키워드표는 부분 일치라 "검은 망토"가 전투 +10 을 받았다.
-
-
-# ⚠ 미배선 (2026-07-06 감사): 소비자 0 — 모듈 목록은 cmd_modules가 하드코딩
-# (core=judgment/doom/anomaly, extra=board). "mental" 항목은 폐지된 V7 잔재.
-DEFAULT_MODULE_SETTINGS = {
-    "active_modules": ["judgment", "doom", "anomaly", "mental"],
-    "doom_fallback": 40,
-    "judgment_fallback": "LLM_DECISION"
-}
 
 # DLC Module Descriptions (for help/display)
 DLC_MODULE_DESCRIPTIONS = {
@@ -2398,8 +2132,7 @@ TURN_MIND_ANCHOR_CHARS = int(os.getenv("TURN_MIND_ANCHOR_CHARS", "300"))
 BOARD_LORE_TOP_K = int(os.getenv("BOARD_LORE_TOP_K", "2"))
 BOARD_LORE_CHUNK_CHARS = int(os.getenv("BOARD_LORE_CHUNK_CHARS", "400"))
 # [2026-10-17 C46] 도착물(산문 앞 핸드아웃) 재료 — 렌더 자료 존 + 로어(자르지 않음) + 원문 발췌.
-#   위 BOARD_LORE_* 두 손잡이는 옛 길(도착물 밖 게시 · 아래 플래그 off)용으로 그대로 둔다.
-HANDOUT_WORLD_REF = os.getenv("HANDOUT_WORLD_REF", "1").strip().lower() not in ("0", "false", "off", "no")
+#   위 BOARD_LORE_* 두 손잡이는 도착물 밖 게시(ref 없음)용으로 그대로 둔다.
 HANDOUT_LORE_TOP_K = int(os.getenv("HANDOUT_LORE_TOP_K", "4"))
 HANDOUT_LORE_CHUNK_CHARS = int(os.getenv("HANDOUT_LORE_CHUNK_CHARS", "0"))   # 0 = 청크 전문(10-17 "로어는 자르지 말자")
 HANDOUT_REF_MAX_CHARS = int(os.getenv("HANDOUT_REF_MAX_CHARS", "60000"))     # 자료 존 블록에만(9→7→6 순). 로어는 상한 밖
@@ -2408,9 +2141,7 @@ HANDOUT_RAW_MIN_SCORE = float(os.getenv("HANDOUT_RAW_MIN_SCORE", "0.3"))
 HANDOUT_RAW_ROWS = int(os.getenv("HANDOUT_RAW_ROWS", "24"))                  # 에피소드 하나에서 읽는 원문 행 상한
 HANDOUT_RAW_SNIPPET = int(os.getenv("HANDOUT_RAW_SNIPPET", "150"))           # 조각 = 걸린 자리 ±N자
 HANDOUT_RAW_CHARS = int(os.getenv("HANDOUT_RAW_CHARS", "3000"))
-# [2026-10-17 C49] 도착물 원문 남기기 · 위키 연동. 끄면 옛 동작(원문은 turn_mail·디스코드 메시지에만).
-HANDOUT_LOG_RAW = os.getenv("HANDOUT_LOG_RAW", "1").strip().lower() not in ("0", "false", "off", "no")      # R1 영구 로그 한 행
-HANDOUT_WIKI_LINK = os.getenv("HANDOUT_WIKI_LINK", "1").strip().lower() not in ("0", "false", "off", "no")  # R2 위키 History 한 줄
+# [2026-10-17 C49] 도착물 원문 남기기 · 위키 연동 (상시 활성)
 HANDOUT_WIKI_MAX_PAGES = int(os.getenv("HANDOUT_WIKI_MAX_PAGES", "4"))   # 도착물 하나가 줄을 남기는 페이지 상한
 # [2026-10-18 C50 R4] 정정 되묻기 보류 — 이 턴 수가 지나도록 안 고르면 버린다(반영 0).
 CORRECTION_PENDING_TURNS = int(os.getenv("CORRECTION_PENDING_TURNS", "10"))

@@ -586,7 +586,7 @@ def _own_record_material(channel_id: str, name: str,
         if isinstance(kn, dict):
             for _src, _dst in _KNOW_KEYS:
                 _vals = kn.get(_src)
-                if _src == "false_beliefs" and getattr(config, "MEMORY_CURRENT", False):
+                if _src == "false_beliefs":
                     _vals = kn.get("misbeliefs") or _vals   # [2026-10-27 C85] 저장 키는 misbeliefs(update_npc_knowledge)
                 items = [str(x).strip() for x in (_vals or []) if str(x).strip()]
                 items = [x for x in items if not _touches(x, refs)]

@@ -857,8 +857,6 @@ def _build_recall_evidence(channel_id: str, user_input: str, history_text: str,
                            anchors: dict) -> dict:
     """재등장 인물별 로그 원문 행. 실패·해당 없음이면 빈 dict(키를 안 넣는다)."""
     import config as _cfg
-    if not getattr(_cfg, "V10_HISTORY_EVIDENCE", False):
-        return {}
     max_npcs = int(getattr(_cfg, "RECALL_EVIDENCE_MAX_NPCS", 3))
     rows_per = int(getattr(_cfg, "RECALL_EVIDENCE_ROWS_PER_NPC", 2))
     line_chars = int(getattr(_cfg, "RECALL_EVIDENCE_LINE_CHARS", 200))
@@ -920,20 +918,11 @@ def _build_recall_evidence(channel_id: str, user_input: str, history_text: str,
     if not hits:
         return {}
 
-    import sqlite_store as _ss
-    _v2 = bool(getattr(_cfg, "MEMORY_LAYERS_V2", False))
     out = {}
     rows_total = 0
     for _pos, canon, matched in hits:
-        if _v2:
-            rows = _recall_rows_v2(channel_id, canon, matched, _names_of.get(canon) or [canon], rows_per,
-                                   search_limit, history_text)
-        else:
-            try:
-                rows = _ss.search_history_log(channel_id, matched, limit=search_limit) or []
-            except Exception as _e_q:
-                logger.debug(f"[Evidence] T1 search skip {canon}: {_e_q}")
-                continue
+        rows = _recall_rows_v2(channel_id, canon, matched, _names_of.get(canon) or [canon], rows_per,
+                               search_limit, history_text)
         rows = rows[:rows_per]          # search_history_log는 최신순
         if not rows:
             continue                     # 행 0이면 그 인물 생략
@@ -941,8 +930,7 @@ def _build_recall_evidence(channel_id: str, user_input: str, history_text: str,
         for r in reversed(rows):         # 렌더는 오래된→최신
             if not isinstance(r, dict):
                 continue
-            content = (_recall_clip_around(str(r.get("content") or ""), _names_of.get(canon) or [canon], line_chars)
-                       if _v2 else str(r.get("content") or "")[:line_chars])
+            content = _recall_clip_around(str(r.get("content") or ""), _names_of.get(canon) or [canon], line_chars)
             if not content:
                 continue
             lines.append(f"{_recall_fmt_game_time(r.get('game_time'))}{r.get('role')}: {content}")
@@ -1118,11 +1106,10 @@ def convert_to_game_context(channel_id: str, user_id: str, user_input: str, lore
 
     # [2026-11-06 C119] 추출 콜 4b 출석 거르기 재료 — 무대 위 · 근처 · 이번 입력 · 직전 산문에 이름(키 · 별칭)이 나온 사람.
     #   4b 에 무대 밖 사람이 실리면 RelevantNPCs 로 새어 렌더 Slot 7 시트 전문 · Slot 33 목소리까지 간다(C107 §6).
-    #   출석을 못 풀면(unresolved · 예외) 키를 안 넣는다 → 거르기 없음(옛 동작). 손잡이 끔 = 키 없음(바이트 그대로).
+    #   출석을 못 풀면(unresolved · 예외) 키를 안 넣는다 → 거르기 없음(옛 동작).
     try:
-        import config as _cfg_4b
         import memory_index as _mi_4b
-        if getattr(_cfg_4b, "THEORIA_4B_ONSTAGE", False) and _tiers and not _tiers.get("unresolved"):
+        if _tiers and not _tiers.get("unresolved"):
             _keep_4b = list(anchors.get("scene_cast") or []) + list(anchors.get("nearby_cast") or [])
             _last_gm_4b = next((str(h.get("content") or "") for h in reversed(recent_history or [])
                                 if isinstance(h, dict) and str(h.get("role") or "").lower() in ("model", "assistant")), "")
@@ -1267,13 +1254,7 @@ def convert_to_game_context(channel_id: str, user_id: str, user_input: str, lore
 
     # Session Memory (World State Updater 피드백용)
     # [2026-09-14 W5] 이번 턴 입력 원문 — theoria 4f(T1)가 세력 이름 부분일치에 쓴다.
-    #   플래그 OFF면 키 자체가 없다(앵커 dict 모양 종전 동일).
-    try:
-        import config as _cfg_w5
-        if getattr(_cfg_w5, "WIKI_PLACES", False):
-            anchors["action_text"] = str(user_input or "")
-    except Exception:
-        pass
+    anchors["action_text"] = str(user_input or "")
     anchors["session_memory"] = domain_manager.get_session_ai_memory(channel_id)
 
     # [2026-09-13 S2 T1] 재등장 인물 원문 근거 — Theoria 전용(분석 입). 예외 전부 삼킴.

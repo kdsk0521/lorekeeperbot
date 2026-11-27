@@ -949,73 +949,7 @@ def extract_npc_sections_from_lore(lore_text: str, npc_names: List[str]) -> Dict
     return result
 
 
-def add_lore_npcs(channel_id: str, npc_list: List[Dict[str, Any]]) -> int:
-    """
-    로어 분석 결과로 NPC 일괄 등록.
-    [Deduplication Added] 유사한 이름이 있으면 스킵하거나 병합합니다.
-
-    ⚠[2026-09-02] **기본 비활성**(`config.LORE_NPC_AUTO_REGISTER`, 기본 0).
-      레티어스 판정: NPC는 `!npc추가`로 따로 넣는 워크플로로 바뀌었고, 출처가 둘이면
-      판정이 두 벌이 된다. 로어 추출은 이름 정확도가 낮아(로어 본문에서 뽑는다) 짧은
-      이름의 **유령 NPC**를 만들고, 이후 수동 등록은 별개 항목이 되어 둘이 공존한다
-      (수동 경로 `_find_npc_key`는 안전하게 분리하므로) — 청소 경로가 없다.
-      코드는 남긴다: 로어북만 넣고 시작하는 워크플로로 되돌릴 때 환경변수 1줄이면 된다.
-    ※ Flash의 NPC 추출 자체는 통합 분석의 일부라 그대로 돈다(콜 절감 아님). 여기서 막는
-      것은 **쓰기**뿐이고, pc_info·genres·lore_summary는 영향 없다.
-    """
-    if not getattr(config, "LORE_NPC_AUTO_REGISTER", False):
-        if npc_list:
-            logger.info("[NPC] 로어 NPC 자동등록 비활성 — %d명 건너뜀 "
-                        "(LORE_NPC_AUTO_REGISTER=1 로 재활성)", len(npc_list))
-        return 0
-    count = 0
-    for npc in npc_list:
-        name = (npc.get("name") or "").strip()
-        if not name: continue
-        
-        # [Check Duplicate]
-        sim_name = find_similar_npc(channel_id, name)
-        if sim_name:
-             # [2026-09-02] 구 문구는 "병합/스킵"이었지만 코드는 **스킵만** 한다.
-             #   문서와 동작이 어긋나면 로그를 읽는 사람이 유실을 병합으로 오독한다.
-             logger.info(f"[NPC] 로어 NPC '{name}' -> 기존 '{sim_name}'와 동일 인물로 판정. **등록 건너뜀**(병합 아님).")
-             # Merge logic: Append description if source matches or just update timestamps?
-             # For Lore extraction, usually we want to enrich existing if possible, 
-             # but often extract might be repetitive.
-             # Simple Strategy: Update description only if new one is longer?
-             # OR just skip to preserve manually edited data.
-             # Existing logic blindly overwrote.
-             # NEW Logic: Skip overwrite if manual source, strictly update if lore source.
-             
-             existing = get_npc(channel_id, sim_name)
-             if existing and npc_source(existing) == SOURCE_MANUAL:
-                 continue # Manual overrides Lore usually
-             
-             # If both are Lore/AI, we merge descriptions?
-             # For now, let's just Log and Skip to prevent duplicates cluttering.
-             # Or maybe we DO want to update if the Lore has changed?
-             # Let's Skip for now to be safe against "Infinite Extraction Loop".
-             continue
-
-        data = {
-            "description": npc.get("description", ""),
-            "source": SOURCE_LORE,
-            "registered_at": time.strftime('%Y-%m-%d %H:%M'),
-        }
-
-        # 추가 필드 복사 (role, personality, schedule 등)
-        for key in ["role", "personality", "appearance", "location", "gender", "race", "schedule"]:
-            if key in npc:
-                data[key] = npc[key]
-        # [2026-10-24 C76 §4-1] 분석 칸 이름이 location → home 으로 바뀌었다(거처 = 같은 출력의 장소 이름).
-        if npc.get("home") and not data.get("location"):
-            data["location"] = npc["home"]
-
-        update_npc(channel_id, name, data)
-        count += 1
-        logger.debug(f"[NPC] 로어 NPC 등록: {name}")
-
-    return count
+# [2026-11-26] add_lore_npcs 은퇴 (LORE_NPC_AUTO_REGISTER 폐지 — NPC 등록은 `!npc추가` 단일 경로).
 
 
 
@@ -2500,8 +2434,7 @@ def get_npc_renderer_profiles(channel_id: str, names: list, scene_type: str = "n
             if isinstance(_aspects, list) and _aspects:
                 _lines.append("**[면모]** " + " · ".join(str(a) for a in _aspects))
             profile_text = "\n".join(_lines)
-        elif (_src_r in ("lore", "manual") and isinstance(_aspects, list) and _aspects
-              and getattr(config, "GROWTH_SLOTS", False)):
+        elif _src_r in ("lore", "manual") and isinstance(_aspects, list) and _aspects:
             # [2026-10-29 C94 N3] 작가 시트 인물 — 시트는 그대로 렌더하고(07-13 동결 이유 유지) **뒤에** 플레이가 굳힌 결 한 줄.
             #   V2 에선 굳은 사실이 Observed 대기실에서 이 칸으로 옮겨 가므로, 이 줄이 없으면 작가 시트 인물의 성장이 렌더에서 빠진다.
             #   하이 컨셉 · trouble 은 안 붙인다(작가 Identity 가 정체성 · trouble 은 09-22 이유 그대로). 이름은 페이트 용어 대신.
@@ -2674,33 +2607,6 @@ def get_npc_recency_reminders(channel_id: str, npc_names: list) -> str:
             + "\n".join(voice_lines)
         )
     return "\n\n".join(parts)
-
-
-def _extract_voice_summary_from_section(name: str, voice_section: str, cap: int = 220) -> str:
-    """Voice 섹션을 recency에 다시 얹을 짧은 발췌.
-
-    ⏸[2026-08-10] 휴면(호출 0) — hybrid echo 스킵으로 유일 호출 제거. 롤백 대비 보존,
-    orphan 아님(staged).
-
-    [2026-07-28] 구 코드는 **따옴표로 시작하거나 `~`로 끝나는 줄**을 사냥해 최대 3줄을
-    이어붙였다. Voice를 1인칭 산문으로 쓰는 시트(섹션 전체가 목소리 겸 인물 설명)에서는
-    그런 줄이 없거나, 있어도 `"What I'm bad at~"` 같은 **소제목**이 뽑혀 그 한 줄이
-    "이 인물의 목소리"로 강조되는 역효과가 났다.
-    Voice 섹션은 앞부분부터가 이미 그 인물의 말투다 — 사냥하지 말고 앞을 쓴다.
-    """
-    body = "\n".join(
-        l.strip() for l in (voice_section or "").split("\n")
-        if l.strip() and not l.strip().startswith("###")
-    ).strip()
-    if not body:
-        return ""
-    excerpt = body[:cap].rstrip()
-    if len(body) > len(excerpt):
-        # 문장 중간에서 끊기면 마지막 종결부까지만
-        _cut = max(excerpt.rfind("."), excerpt.rfind("~"), excerpt.rfind("?"), excerpt.rfind("!"))
-        if _cut > cap * 0.5:
-            excerpt = excerpt[:_cut + 1]
-    return f"- {name}: {excerpt}"
 
 
 # =========================================================

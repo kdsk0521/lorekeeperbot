@@ -575,7 +575,7 @@ def apply_events(channel_id: str, turn: int, events: Any, source_text: str,
     rc = {k: 0 for k in ("open", "progress", "close", "pause", "resume", "reschedule",
                          "rej_shape", "rej_quote", "rej_id", "rej_state", "dup",
                          "line", "line_drop", "auto_close", "wake")}
-    if not channel_id or not isinstance(events, list) or not events or not _cfg("THREAD_LEDGER", True):
+    if not channel_id or not isinstance(events, list) or not events:
         return rc
     src = _norm(source_text)
     w = _world_of(channel_id, world)
@@ -699,7 +699,7 @@ def code_events(channel_id: str, turn: int, events: Any, origin: str = "code",
     """[C74 판2] 코드가 내는 행 — 인용 관문 없음, origin 칸에 출처(code:stale · code:setback · code:seed …).
     op: open(제목 · kind · rank — 같은 제목이 서 있음/없던 일이면 건너뜀) · progress(step 정수, 부호 있음) · pause ·
     resume · close(outcome). 전이 표 밖이면 조용히 건너뛴다. 끝 훅은 추출과 같은 것. 쓴 행 수."""
-    if not channel_id or not isinstance(events, list) or not events or not _cfg("THREAD_LEDGER", True):
+    if not channel_id or not isinstance(events, list) or not events:
         return 0
     w = _world_of(channel_id, world)
     states = load_states(channel_id)
@@ -751,7 +751,7 @@ def pause_stale_goals(channel_id: str, turn: int, threshold: Optional[int] = Non
     """[C74 판2] 진전 없음 멈춤 — 열린 목표가 threshold(QUEST_STALE_ARCHIVE_TURNS 12)턴 동안 progress 가 안 움직이면
     pause 행(code:stale). 실패 아님 — 산문이 다시 그 일을 하면 resume(진전 = 자동 resume). 자리는 턴 번호를 올린
     직후 한 번(game_world.increment_turn_index). 멈춘 목표 id 목록."""
-    if not channel_id or not _cfg("THREAD_LEDGER", True):
+    if not channel_id:
         return []
     th = int(threshold if threshold is not None else _cfg("QUEST_STALE_ARCHIVE_TURNS", 12))
     states = load_states(channel_id)
@@ -874,8 +874,6 @@ def apply_ooc_events(channel_id: str, turn: int, events: Any,
     out: List[str] = []
     if not channel_id or not isinstance(events, list) or not events:
         return out
-    if not _cfg("THREAD_LEDGER", True):
-        return ["⚠ 스레드 장부가 꺼져 있어(THREAD_LEDGER)"]
     w = _world_of(channel_id, world)
     now = now_abs(w)
     states = load_states(channel_id)
@@ -1048,7 +1046,7 @@ def ooc_state(channel_id: str, world: Optional[Dict[str, Any]] = None,
               live_cap: int = 15, closed_cap: int = 5) -> List[Dict[str, Any]]:
     """편집 콜 현재 상태 `threads` — 서 있는 것(열림·멈춤·잠, 최근 활동순 live_cap) + 최근 닫힘 closed_cap. 비면 [].
     [C74 판2] 목표는 rank · progress("2/6"), 자는 줄은 after."""
-    if not channel_id or not _cfg("THREAD_LEDGER", True):
+    if not channel_id:
         return []
     states = load_states(channel_id)
     if not states:
@@ -1209,7 +1207,7 @@ GOAL_ANALYSIS_MAX = 6
 def analysis_line(channel_id: str, world: Optional[Dict[str, Any]] = None, limit: int = 8) -> str:
     """Theoria 4c 한 줄. 열림·멈춤. 없으면 ''. [C74 판2] 목표는 서 있는 줄에서 뺀다(옛 Theoria 는 퀘스트를 안 봤다).
     [C74 판3 W2-2] 대신 열린 목표의 id · 제목만 따로 한 줄 — 새 시계의 `for_goal` 이 고를 수 있게(진행도 · 기한은 안 싣는다)."""
-    if not channel_id or not _cfg("THREAD_LEDGER", True):
+    if not channel_id:
         return ""
     states = load_states(channel_id)
     now = now_abs(_world_of(channel_id, world))
@@ -1274,7 +1272,7 @@ def extraction_ledger_line(channel_id: str, world: Optional[Dict[str, Any]] = No
 
 def luka_lines(channel_id: str, world: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
     """루카 OOC (진행 중, 해결된) 두 줄 내용. 없으면 ''. [C74 판2] 목표도 같이(진행도 붙임)."""
-    if not channel_id or not _cfg("THREAD_LEDGER", True):
+    if not channel_id:
         return "", ""
     states = load_states(channel_id)
     now = now_abs(_world_of(channel_id, world))
@@ -1299,7 +1297,7 @@ def closed_block_for_deep(channel_id: str, limit: int = 20) -> str:
     """[2026-10-16 C45 R3] 딥 압축 입력 — 장부의 끝난 약속·사안(void 제외) 최근순. 없으면 ''.
     딥 압축의 "Remove triggers that have been resolved"가 근거를 갖게 한다(떡밥 자유문을 코드로 대조하지는 않는다).
     [2026-10-26 C80] MEMORY_LAYERS_V2 면 딥 압축이 안 돌아 호출 0 — 2단계(떡밥 집 하나로)에서 정리한다."""
-    if not channel_id or not _cfg("THREAD_LEDGER", True):
+    if not channel_id:
         return ""
     states = load_states(channel_id)
     done = sorted((s for s in states.values() if s.get("status") == "closed"),
@@ -1338,7 +1336,7 @@ def witness_counts(live_quotes: List[str], open_quotes: List[str], closed_quotes
 
 def witness(channel_id: str, turn: int, digest: Dict[str, Any]) -> Optional[Dict[str, int]]:
     """리더 digest ↔ 장부. 로그만 남긴다(처방 0). 리더 턴과 추출 턴은 같은 카운터지만 ±1 창으로 본다."""
-    if not channel_id or not isinstance(digest, dict) or not _cfg("THREAD_LEDGER", True):
+    if not channel_id or not isinstance(digest, dict):
         return None
     lives = [it.get("quote") for it in (digest.get("live_threads") or [])
              if isinstance(it, dict) and isinstance(it.get("quote"), str) and it.get("quote").strip()]

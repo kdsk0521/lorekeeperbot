@@ -217,13 +217,10 @@ def _recent_npcs_from_dai(channel_id: str, turns: int = 10):
 
 
 def reconstruct_interim(channel_id: str) -> Optional[str]:
-    """턴 진입 시 막간 재구성. 플래그 OFF/경과 부족/대상 없음 → None (완전 무동작).
+    """턴 진입 시 막간 재구성. 경과 부족/대상 없음 → None (완전 무동작).
 
     Returns: Slot 29에 덧붙일 블록 문자열 or None."""
-    import config
     _last_block.pop(channel_id, None)  # 턴 스코프 클리어 (이전 턴 블록 잔존 방지)
-    if not getattr(config, "V10_INTERIM_LEDGER", False):
-        return None
     try:
         import domain_manager
         import sqlite_store

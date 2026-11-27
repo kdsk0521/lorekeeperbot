@@ -486,14 +486,11 @@ async def _extract_batch(
 
     if "world_state" in sections:
         # [2026-10-25 C74 판4 · G4] current_arc 칸 은퇴 — 한 줄 아크는 코드가 우물에서 짓는다(well_store.arc_line).
-        # [2026-09-25 스레드 장부] active_threads/resolved_threads(통째 재작성 문자열 리스트) → `threads` 전이.
-        #   LLM 은 전이만, 상태·기한·남은 시간은 코드(thread_ledger). 스펙 state_v10/thread_ledger_spec_v0.1_2026-09-25.md
-        _tl_on = bool(getattr(config, "THREAD_LEDGER", True))
+        # [2026-09-25 스레드 장부] active_threads/resolved_threads → `threads` 전이 (상시 활성).
         sys_parts.append(
             "\n### world_state"
-            + ("\nOutput: `{\"threads\": [], \"clocks_ended\": [], \"world_changes\": [],"
-               if _tl_on else "\nOutput: `{\"world_changes\": [],")
-            + " \"npc_schedule_hints\": {}, \"basic_needs_flags\": {},"
+            "\nOutput: `{\"threads\": [], \"clocks_ended\": [], \"world_changes\": [],"
+            " \"npc_schedule_hints\": {}, \"basic_needs_flags\": {},"
             " \"residual_effects\": \"\", \"scene_minutes_elapsed\": 0}`"
             # [2026-08-16 상태창 코드 조립] 구 구조는 렌더러가 상태줄에 시각을 적고 코드가 그걸
             #   정규식으로 되읽어 시계를 밀었다. 상태창이 코드 소유가 되면서 모델 몫으로 남는 건
@@ -507,7 +504,7 @@ async def _extract_batch(
             # [2026-09-25 A2] 회상·꿈·계획·소급 장면의 시간은 현재 시계를 밀지 않는다(코드 신호 없음 — 표현만, 클램프 무변경).
             " Only the present scene counts — time inside a recalled memory, a dream, a plan being "
             "described, or a retroactive flashback adds nothing."
-            + (THREADS_SCHEMA + CLOCKS_ENDED_SCHEMA if _tl_on else "")
+            + THREADS_SCHEMA + CLOCKS_ENDED_SCHEMA
             + "\nworld_changes: NEW environmental changes only. Max 5. Korean."
             "\nnpc_schedule_hints: {NpcName: current_activity}. Only mentioned NPCs. Korean."
             # [2026-10-07 S2] 주인 명시 — 소비자는 Theoria 4c "PC Physical State" 하나다. 주인 없는 질문이라 NPC 상처가
@@ -518,9 +515,7 @@ async def _extract_batch(
             "Korean. Empty string if none. Only genuine ripple effects, not failures."
             "\nWork from what the exchange shows; evidence in the text is the basis."
         )
-        ws_ctx = "[WorldState]"
-        if _tl_on:
-            ws_ctx += " " + (thread_ledger_line or "Ledger: (empty)")
+        ws_ctx = "[WorldState] " + (thread_ledger_line or "Ledger: (empty)")
         ctx_parts.append(ws_ctx)
 
     if "entity_state" in sections:
@@ -1239,40 +1234,19 @@ async def analyze_lore_unified(
     # 미성년자 표현 전처리 — 원본은 이미 save_lore_original()로 저장됨
     lore_text = _sanitize_for_analysis(lore_text)
 
-    # [2026-09-02] **안 쓸 것을 시키지 않는다.** 로어 NPC 자동등록이 꺼져 있으면(기본)
-    #   `extracted_npcs`의 남은 소비처는 ①이름 앵커(extract_npc_sections_from_lore)
-    #   ②등록 완료 메시지의 이름·인원수 뿐이다(command_handler 실측).
-    #   그런데 구 스키마는 NPC마다 gender/race/role/location/Detailed Description을 요구했고,
-    #   그 대부분이 곧바로 버려졌다 — 출력 토큰 한도 초과의 실질 재료.
-    #   플래그가 켜지면 스키마도 같이 돌아온다(되돌리기 1줄).
-    if getattr(config, "LORE_NPC_AUTO_REGISTER", False):
-        _npc_schema_desc = (
-            "List of NPCs (Name, Gender, Race, Detailed Description "
-            "(Personality/Appearance integrated - Korean))\n"
-            "   - MUST EXTRACT ALL NPCs found in the document.\n"
-            "   - List NPCs only; leave the player character (the protagonist) out.\n"
-            "   - role: Character's job or social role (e.g., \"Resident\", \"Store Owner\", \"Neighbor\").\n"
-            "   - home: where this person lives or is usually found, written exactly as one of the names in "
-            "lore_summary.locations; \"\" when the lore does not place them."
-        )
-        # ⚠ 이 값은 f-string **소스가 아니라 런타임 데이터**다 — 중괄호를 이스케이프하면
-        #   `{{` 가 그대로 모델에게 간다. 홑괄호로 쓴다.
-        _npc_schema_json = ('[ { "name": "...", "gender": "...", "race": "...", '
-                            '"role": "...", "home": "...", "description": "..." } ]')
-    else:
-        # [2026-10-24 C76 §4] 이름 + 거처. 거처는 같은 출력의 locations 이름 그대로(코드가 노드로 푼다 —
-        #   C75 G2 시계 자리 · 등록 인물 앉히기). 09-02 에 묘사와 같이 뺐던 칸 중 거처만 살린다(장소 이름 하나라 싸다).
-        _npc_schema_desc = (
-            "Names and homes. List every character who appears as an NPC.\n"
-            "   - MUST list ALL NPCs found in the document. Do not summarize the list.\n"
-            "   - List NPCs only; leave the player character (the protagonist) out.\n"
-            "   - name: exactly as the document writes it (the name is used as an anchor "
-            "to locate that character's section in the original text).\n"
-            "   - home: where this person lives or is usually found, written exactly as one of the names in "
-            "lore_summary.locations; \"\" when the lore does not place them.\n"
-            "   - No other fields for NPCs: no gender, race, role, or description."
-        )
-        _npc_schema_json = '[ { "name": "...", "home": "..." } ]'
+    # [2026-10-24 C76 §4] 이름 + 거처. 거처는 같은 출력의 locations 이름 그대로(코드가 노드로 푼다 —
+    #   C75 G2 시계 자리 · 등록 인물 앉히기). 로어 NPC 자동등록(LORE_NPC_AUTO_REGISTER) 은퇴로 단일 스키마.
+    _npc_schema_desc = (
+        "Names and homes. List every character who appears as an NPC.\n"
+        "   - MUST list ALL NPCs found in the document. Do not summarize the list.\n"
+        "   - List NPCs only; leave the player character (the protagonist) out.\n"
+        "   - name: exactly as the document writes it (the name is used as an anchor "
+        "to locate that character's section in the original text).\n"
+        "   - home: where this person lives or is usually found, written exactly as one of the names in "
+        "lore_summary.locations; \"\" when the lore does not place them.\n"
+        "   - No other fields for NPCs: no gender, race, role, or description."
+    )
+    _npc_schema_json = '[ { "name": "...", "home": "..." } ]'
 
     # [2026-10-24 C76] 순서 genres → lore_summary → npcs: 장소 목록을 먼저 쓰고 거처를 그 이름으로 적게.
     #   world_constraints 칸 은퇴 — 산문용으로 다시 쓴 세계 규칙이었다(늘 실을 월드북은 `!룰`, 분석은 코드 재료).
@@ -1620,10 +1594,9 @@ _GROWTH_ITEM_RULES_C85 = {
 
 
 def _growth_item_rule(kind: str, sec: str) -> str:
-    if getattr(config, "MEMORY_CURRENT", False):
-        _r = _GROWTH_ITEM_RULES_C85.get((kind, sec))
-        if _r:
-            return _r
+    _r = _GROWTH_ITEM_RULES_C85.get((kind, sec))
+    if _r:
+        return _r
     return _GROWTH_ITEM_RULES[(kind, sec)]
 
 
@@ -1688,7 +1661,7 @@ def _growth_prompt_v2(name: str, kind: str, lore_text: str, play_text: str, raw_
         holds.append(f"- ITEMS: dated lines of change — {', '.join(secs)}.")
     holds.append(f"- PLAY SINCE LAST GROWTH: the raw turns {name} appeared in, oldest first, each headed \"T<n>\"."
                  " Lines headed \"GM:\" are that turn's narration; the other lines are what the players typed.")
-    if want_aspects and getattr(config, "GROWTH_ONSTAGE", False):
+    if want_aspects:
         # [C95] 무대 밖 턴 머리표 — 코드가 그 턴은 이름 든 줄만 보여 준다
         holds.append(f"  A turn headed \"T<n> (off stage)\" is one {name} was not in: only the lines naming {name} are shown,"
                      f" and what happened there is not {name}'s knowledge unless it reached {name} in words.")
@@ -1774,62 +1747,9 @@ async def grow_play_sections(
     (PC) 조각 — 이 셋은 옛 정리 콜과 같은 규칙 조각(`_condense_rule_parts`)을 쓴다. 실패 = {}."""
     if not str(raw_text or "").strip() and not str(play_text or "").strip():
         return {}
-    aspects_rule, fragments_rule, seed_rule, schema, fragments_block = _condense_rule_parts(
-        want_aspects, want_fragments, fragments_text, seeded)
-    secs = [s for s in item_sections if (kind, s) in _GROWTH_ITEM_RULES]
-    if secs:
-        shapes = ", ".join(f'"{s}": [' + ('{"turn": 12, "line": "..."}' if s in _GROWTH_TURNED else '"..."') + "]"
-                           for s in secs)
-        schema = schema[:-1] + ', "items": {' + shapes + "}}"
-    item_rules = "\n".join(_growth_item_rule(kind, s).format(name=name) for s in secs)   # [C85]
-    existing = "\n".join(f"### {s}\n{(existing_items or {}).get(s) or '(none)'}" for s in secs)
-    subject = _GROWTH_SUBJECT.get(kind, "one entry")
-    prompt = f"""You grow the play sections of {subject}'s page in a TRPG, from the play that happened since the page last grew.
-
-## Rules
-- The AUTHOR SHEET below is read-only canon. Never restate it, never contradict it{", except the two fields below" if seed_rule else ""}.
-- [PLAY SINCE LAST GROWTH] holds the raw turns {name} appeared in since the last growth, oldest first, each headed "T<n>".
-  Lines headed "GM:" are the narration of that turn; the other lines are what the players typed.
-- Rewrite OBSERVED into a condensed Korean body: the facts it already holds plus what these turns settled about {name}
-  that will still hold later. Passing reactions, plans, questions and attempts that changed nothing stay out.
-  Merge duplicates; drop what the author sheet already says.
-- Telegraphic observable behavior, not finished prose. Newest facts first.
-- A fact that changed over time (how they address someone, a relationship, where they live or stay, alive or not)
-  stays as ONE sentence, current state first and the former in parentheses: "지금은 이름으로 부른다(예전엔 선배)."
-  When two sentences cannot both be true now, the one from the later turn is current.
-  Old and new never stand as two separate facts.
-- items: new lines only. Never repeat a line already under [EXISTING ITEMS]. [] when these turns add nothing.
-{item_rules}
-- A quotation inside any line copies the raw turn word for word.
-- [CORRECTIONS], when present, override both the turns and the page.
-- No length padding — shorter is better when nothing is lost.{aspects_rule}{seed_rule}{fragments_rule}
-
-## Output JSON
-{schema}
-
-[SUBJECT] {name}
-
-[AUTHOR SHEET — read-only]
-{lore_text or "(none)"}
-
-{fragments_block}
-{grounding or ""}
-
-[EXISTING ITEMS]
-{existing or "(none)"}
-
-[OBSERVED — rewrite this]
-{play_text or "(empty)"}
-
-[PLAY SINCE LAST GROWTH]
-{raw_text}
-{("" if not corrections_block else chr(10) + "[CORRECTIONS]" + chr(10) + corrections_block)}
-"""
-    if getattr(config, "GROWTH_SLOTS", False):
-        # [2026-10-29 C94] V2 문안이 옛 문안을 갈음한다(위 옛 문안은 끔 갈래 — 바이트 그대로 남김).
-        prompt = _growth_prompt_v2(name, kind, lore_text, play_text, raw_text, existing_items, item_sections,
-                                   grounding, corrections_block, want_aspects, want_fragments, fragments_text,
-                                   seeded, trait_slots, high_concept, observed_cap)
+    prompt = _growth_prompt_v2(name, kind, lore_text, play_text, raw_text, existing_items, item_sections,
+                               grounding, corrections_block, want_aspects, want_fragments, fragments_text,
+                               seeded, trait_slots, high_concept, observed_cap)
     try:
         gen_config = types.GenerateContentConfig(
             system_instruction=text_resources.ANALYSIS_FRAME,
@@ -1849,9 +1769,7 @@ async def grow_play_sections(
         # [2026-10-29 C94 §1-6 · §1-7] 모델 손잡이 하나가 모델과 tier 를 같이 바꾼다(역할만 바꾸면 flash + high, 블록만 빼면 v4-pro + low).
         #   시간 상한은 GROWTH_TIMEOUT 덮기(ANALYSIS_TIMEOUTS 끔이면 analysis_timeout 이 0 — 덮기도 무효).
         import contextlib as _ctx_g
-        # [C94 검토] 끄면(GROWTH_SLOTS) 옛 heavy 그대로 — 손잡이 · 덮기 둘 다 안 산다. 시간 덮기는 flash 일 때만(heavy = 라우트 600).
-        _flash_g = bool(getattr(config, "GROWTH_SLOTS", False)) and \
-            str(getattr(config, "GROWTH_ROLE", "heavy") or "heavy").strip().lower() == "flash"
+        _flash_g = str(getattr(config, "GROWTH_ROLE", "heavy") or "heavy").strip().lower() == "flash"
         _to_g = float(getattr(config, "GROWTH_TIMEOUT", 0) or 0) if _flash_g else 0.0
         _tcm = config.call_timeout(_to_g) if (_to_g > 0 and hasattr(config, "call_timeout")) else _ctx_g.nullcontext()
         if _flash_g:
@@ -1869,8 +1787,8 @@ async def grow_play_sections(
         if result:
             out = safe_parse_json(result)
             out = _unmask_output(out, _mask_map) if isinstance(out, dict) else {}
-            if out and getattr(config, "GROWTH_SLOTS", False):
-                out["_in_chars"] = len(_masked)   # [C94] 로그 칸 in= — 끔 갈래엔 안 단다
+            if out:
+                out["_in_chars"] = len(_masked)   # [C94] 로그 칸 in=
             return out
     except Exception as e:
         logger.error(f"[Growth] failed: {e}")

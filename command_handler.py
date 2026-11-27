@@ -518,16 +518,7 @@ def _apply_lore_analysis(channel_id: str, unified_res: Dict[str, Any], analysis_
     except Exception as _e_act:
         logger.warning(f"[Form] 로어 활성 규칙 skip: {_e_act}")
 
-    # 1. NPC — 로어 NPC 자동 등록이 켜졌을 때만 원문 절을 자른다(꺼져 있으면 그 결과를 아무도 안 받았다).
-    if extracted_npcs and getattr(config, "LORE_NPC_AUTO_REGISTER", False):
-        npc_names = [n.get("name", "") for n in extracted_npcs if n.get("name")]
-        full_sections = npc_manager.extract_npc_sections_from_lore(analysis_text, npc_names)
-        for npc in extracted_npcs:
-            npc_name = npc.get("name", "")
-            if npc_name and npc_name in full_sections:
-                npc["description"] = full_sections[npc_name]
-        npc_manager.add_lore_npcs(channel_id, extracted_npcs)
-
+    # [2026-11-26] 1. 로어 NPC 자동 등록(LORE_NPC_AUTO_REGISTER) 은퇴 — NPC 등록은 `!npc추가` 단일 경로.
     # [2026-10-12 C33] 2. PC 정보 — 삭제. 로어는 PC를 뽑지 않는다(PC 시트 입구 = `!설명` 하나).
 
     # 3. Update Genre (3-Layer) + mechanic_profile
@@ -614,23 +605,22 @@ def _apply_lore_analysis(channel_id: str, unified_res: Dict[str, Any], analysis_
 
     # 4.6 [2026-09-14 W5] 로어 세력 → faction 페이지(조직도의 뿌리). 새 콜 0.
     try:
-        if getattr(config, "WIKI_PLACES", False):
-            import wiki_store as _ws_w5
-            for _f in (lore_summary_data.get("factions") or []):
-                _ws_w5.sync_faction_page(channel_id, _f)
-            # [C76 §3] 갈아 끼우면 옛 lore 장소 · 세력 페이지는 내린다(위키 삭제 0 원칙 — status 만).
-            if swap:
-                # [검토 #1] 이름 비교는 위키 page id 로(NFKC · 공백 접기 · 소문자) — 날 글자로 비교하면 대소문자만 바뀐
-                #   같은 세력을 방금 갱신해 놓고 곧바로 내렸다.
-                _new_f = {_ws_w5.page_id_for("faction", str(f.get("name") if isinstance(f, dict) else f).strip())
-                          for f in (lore_summary_data.get("factions") or [])}
-                for _f in (prev_lsd.get("factions") or []):
-                    _fn = str(_f.get("name") if isinstance(_f, dict) else _f).strip()
-                    if _fn and _ws_w5.page_id_for("faction", _fn) not in _new_f \
-                            and _ws_w5.mark_page_deleted(channel_id, "faction", _fn):
-                        rep["deleted_pages"] += 1
-                # [2026-10-25 C77 E-1] 지운 장소 페이지 내리기는 아래 "다시 선 곳" 가르기 **뒤**로 옮겼다 — 여기서 내리면
-                #   시트 거처로 곧바로 다시 선 장소의 페이지까지 deleted 가 됐다.
+        import wiki_store as _ws_w5
+        for _f in (lore_summary_data.get("factions") or []):
+            _ws_w5.sync_faction_page(channel_id, _f)
+        # [C76 §3] 갈아 끼우면 옛 lore 장소 · 세력 페이지는 내린다(위키 삭제 0 원칙 — status 만).
+        if swap:
+            # [검토 #1] 이름 비교는 위키 page id 로(NFKC · 공백 접기 · 소문자) — 날 글자로 비교하면 대소문자만 바뀐
+            #   같은 세력을 방금 갱신해 놓고 곧바로 내렸다.
+            _new_f = {_ws_w5.page_id_for("faction", str(f.get("name") if isinstance(f, dict) else f).strip())
+                      for f in (lore_summary_data.get("factions") or [])}
+            for _f in (prev_lsd.get("factions") or []):
+                _fn = str(_f.get("name") if isinstance(_f, dict) else _f).strip()
+                if _fn and _ws_w5.page_id_for("faction", _fn) not in _new_f \
+                        and _ws_w5.mark_page_deleted(channel_id, "faction", _fn):
+                    rep["deleted_pages"] += 1
+            # [2026-10-25 C77 E-1] 지운 장소 페이지 내리기는 아래 "다시 선 곳" 가르기 **뒤**로 옮겼다 — 여기서 내리면
+            #   시트 거처로 곧바로 다시 선 장소의 페이지까지 deleted 가 됐다.
     except Exception as _e_w5:
         logger.debug(f"[Wiki] faction pages skipped: {_e_w5}")
 
@@ -658,7 +648,7 @@ def _apply_lore_analysis(channel_id: str, unified_res: Dict[str, Any], analysis_
     # [2026-10-25 C77 E-1 · Q28] 정말 지운 장소(다시 선 곳 뺌)만 위키에서 내린다 — 개별 페이지는 status, room 은 모음 줄에서 뺀다.
     #   이름만 바뀐 곳(E-3)의 옛 이름 페이지 · 모음 칸도 같이 내린다 — 그 장소는 새 이름 페이지로 산다.
     _unpage = list(rep["removed_places"]) + [o for o, _n in (rep.get("renamed") or [])]
-    if swap and _unpage and getattr(config, "WIKI_PLACES", False):
+    if swap and _unpage:
         try:
             import wiki_store as _ws_rm
             _new_l = {_ws_rm.page_id_for("location", n) for n in new_loc_names}
@@ -2214,102 +2204,8 @@ async def _show_chronicle_chapters(ctx: CommandContext) -> None:
 
 
 async def _generate_session_chronicle(ctx: CommandContext) -> None:
-    """세션 연대기 생성. [2026-08-18] 역할=main — 발효·연대기 라인과 **같은 모델**로 통일
-    (종전 "flash"였다: 같은 연대기가 자동 발효(main)와 !연대기(flash) 두 모델로 갈렸다)."""
-    if getattr(config, "MEMORY_LAYERS_V2", False):
-        await _show_chronicle_chapters(ctx)   # [C80] 장 보기 + 꼬리 즉석(저장 0)
-        return
-    channel_id = ctx.channel_id
-    d_data = domain_manager.get_domain(channel_id)
-
-    # Gather all memory layers
-    session_data = d_data.get("ai_session_memory", {})
-    # [V10 P3 / 2026-09-05] fermented/deep는 게터(read-through) 경유.
-    _row_deep, _ = domain_manager.get_deep_memory(channel_id)
-    _row_fermented = domain_manager.get_fermented_history(channel_id)
-    deep_memory = session_data.get("deep_memory", "") or _row_deep
-    fermented = session_data.get("fermented_history", []) or _row_fermented
-    history = d_data.get("history", [])
-
-    if not deep_memory and not fermented and not history:
-        await ctx.send("⚠️ 기록된 세션 데이터가 없습니다.")
-        return
-
-    feedback = await ctx.message.channel.send("📜 **연대기를 작성하고 있습니다...**")
-
-    chronicle_input = _build_chronicle_input(deep_memory, fermented, history)
-    # [2026-10-10 기록 정정] 연대기 재료에 걸린 정정(R9).
-    if chronicle_input:
-        try:
-            import corrections as _corr_cc
-            _cb_cc = _corr_cc.block_for(channel_id, chronicle_input)
-            if _cb_cc:
-                chronicle_input += "\n\n---\n\n" + _cb_cc
-        except Exception:
-            pass
-    if not chronicle_input:
-        try:
-            await feedback.edit(content="⚠️ 요약할 데이터가 부족합니다.")
-        except Exception:
-            pass
-        return
-
-    import text_resources
-    from google.genai import types
-
-    try:
-        response = await ctx.genai_client.aio.models.generate_content(
-            model=config.role_model("main"),
-            contents=[
-                types.Content(role="user", parts=[types.Part(text=chronicle_input)])
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=text_resources.CHRONICLE_SYSTEM_PROMPT,
-                temperature=0.5,
-                # [2026-10-11 C27b] 4096 → 8192. 추론 켠 분석 콜은 추론이 출력 예산에 같이 든다 — 상한 통일(레티어스 "나머지도 다 올리자").
-                max_output_tokens=8192,
-                safety_settings=config.SAFETY_SETTINGS,
-            )
-        )
-
-        if response and response.text:
-            chronicle_text = response.text.strip()
-
-            # Store in domain
-            # [2026-09-05 발효 계약] await(LLM) 뒤이므로 live 도메인을 다시 뜬다.
-            # 아래 대입~save_domain 사이 await 0 (동기 RMW).
-            d_data = domain_manager.get_domain(channel_id)
-            chronicles = d_data.setdefault("chronicles", [])
-            chronicles.append({
-                "timestamp": time.time(),
-                "content": chronicle_text,
-                "type": "session_summary",
-            })
-            if len(chronicles) > 10:
-                d_data["chronicles"] = chronicles[-10:]
-            domain_manager.save_domain(channel_id, d_data)
-
-            # Send to channel
-            try:
-                await feedback.delete()
-            except Exception:
-                pass
-
-            await send_long_message(
-                ctx.message.channel,
-                f"📜 **[세션 연대기]**\n\n{chronicle_text}"
-            )
-        else:
-            try:
-                await feedback.edit(content="⚠️ 연대기 생성에 실패했습니다.")
-            except Exception:
-                pass
-    except Exception as e:
-        logger.error(f"[Chronicle] Generation failed: {e}", exc_info=True)
-        try:
-            await feedback.edit(content=f"⚠️ 연대기 생성 오류: {str(e)[:100]}")
-        except Exception:
-            pass
+    """세션 연대기 보기 — 장(Chapter) 보기 + 꼬리 즉석 요약(저장 0)."""
+    await _show_chronicle_chapters(ctx)
 
 
 @registry.register("lores", category="Analysis", aliases=["연대기", "chronicle"], description="세션 요약 · 내보내기",

@@ -718,56 +718,8 @@ class SlotPromptBuilder:
             # [2026-07-27 벡터 분산] 신뢰(방향 위임) — 디렉터 힌트가 명령으로 읽히는 것 방지 겸.
             self.set_slot(30, f"<World_Response>\n{gm_mover}\n</World_Response>")   # [2026-09-29 반죽] 방향 줄 → RB_TABLE(브리핑은 방향, 표면은 장면)
 
-        # [31] Last Response (직전 AI 응답 끝부분 — recency 앵커. 전문은 Gemini 히스토리에 있음)
-        # [2026-08-11 S31 꼬리주입 오프] S27과 동병 소급 — 원문은 히스토리 마지막 assistant에
-        #   **전문**으로 이미 실리고, 방어 3종(엠대쉬·에코스크럽·저미기 앵커)도 히스토리 주입본에
-        #   동일 적용된다(orchestration_response). 이중 주입은 ~500자/턴 비용에 저미기 미러링
-        #   벡터(원자화 진단의 S31 미러링)만 더함. 사건 연속성=히스토리·S28 체인 몫(아래 루프차단기
-        #   주석이 이미 그렇게 말한다). 복귀=config SLOT31_TAIL_INJECT=True 한 줄(기계 전체 휴면 보존).
-        if last_response and getattr(_cfg, "SLOT31_TAIL_INJECT", False):
-            # 마지막 2문단만 추출 (~500자 캡)
-            paragraphs = [p.strip() for p in last_response.split("\n\n") if p.strip()]
-            tail = "\n\n".join(paragraphs[-2:]) if len(paragraphs) > 2 else last_response
-            if len(tail) > 500:
-                tail = tail[-500:]
-            # [Em-dash 감축] recency 앵커도 엠대쉬 줄여 미러링 차단 (Pro 히스토리 스크럽과 일관)
-            try:
-                from response_processor import reduce_emdashes
-                tail = reduce_emdashes(tail)
-            except Exception:
-                pass
-            # [2026-07-08 루프-차단기] 저며진 꼬리는 raw로 재주입하지 않는다 — 원자화 산문이 recency
-            # 앵커로 되먹임되는 자기-미러링 루프 차단(새 세션=클린 실측). 대사 라인만 앵커로 교체
-            # (사건·목소리 연속성 유지, 문체 모방 실례 제거). 대사도 없으면 Slot 31 스킵 —
-            # 사건 연속성은 히스토리·S28 체인이 담당. 끄려면 이 try 블록만 제거(감지·교체 전부 여기).
-            # [2026-07-22 카드2] 재발 문장 스크럽 — 히스토리 주입본과 동일 원리(모방 대상 제거).
-            # S31은 최근접 recency 앵커라 여기 남으면 스크럽 효과가 반쪽.
-            # ⚠channel_id는 이 메서드의 파라미터다(2026-07-22 수리 — 종전엔 스코프에 없어
-            #   NameError → except가 삼켜 영구 미실행이었다. 07-13 브릿지 사문화와 동병).
-            if channel_id and getattr(_cfg, "ECHO_SCRUB", True):
-                try:
-                    import domain_manager as _dm_echo
-                    from response_processor import scrub_echo_sentences
-                    _echo_list = (_dm_echo.get_session_ai_memory(channel_id) or {}).get("echo_scrub_sents", [])
-                    if isinstance(_echo_list, list) and _echo_list:
-                        tail, _n_s31 = scrub_echo_sentences(tail, _echo_list)
-                        if _n_s31:
-                            logger.info(f"[EchoScrub] S31 tail: {_n_s31} sentence(s) removed")
-                except Exception as _e_echo:
-                    logger.warning(f"[EchoScrub] S31 skipped: {_e_echo}")
-
-            try:
-                from response_processor import analyze_slicing_structure, extract_dialogue_anchor
-                _sl = analyze_slicing_structure(tail)
-                logger.info(f"[slice-metrics] S31 tail n={_sl['sentences']} conn={_sl['conn_density']} "
-                            f"avg={_sl['avg_len']} neg={_sl['neg_ratio']} flagged={_sl['flagged']}")
-                if _sl["flagged"]:
-                    tail = extract_dialogue_anchor(last_response)
-                    logger.info(f"[loop-breaker] S31 sliced tail → dialogue anchor ({len(tail)}자)")
-            except Exception:
-                pass
-            if tail:
-                self.set_slot(31, f"<Last_Response_Tail>\n{tail}\n</Last_Response_Tail>")
+        # [31] Last Response Tail — [2026-11-26] SLOT31_TAIL_INJECT 구 경로 은퇴(원문은 히스토리에 전문 포함).
+        #   Seven Dice 가시면 꼬리만 별도 부착.
 
         # [32] User Input (현재 유저 입력) — 비망록 prefill 직후 위치
         # AUTHOR_MEMORANDUM을 Slot 32 prepend로 두어 누렁이 [10]~[15]→[16]비망록→[17-24] 구조 정확 매칭:
@@ -1312,35 +1264,32 @@ def build_34_step_prompt(ctx) -> str:
         # [2026-09-14 W3a] 위키 play 절(T3 프로파일) — State History **뒤**. LLM 콜 0.
         #   lore 절은 위 full_profiles가 이미 줬으므로 여기선 play 절만(이중 투입 금지).
         try:
-            if getattr(_cfg, "WIKI_COMPILE", False):
-                import wiki_store as _ws_w3
-                # [2026-09-14 W5] 이름 뒤에 **현재 위치 + 이번 턴 세력**을 붙인다(MAX_PAGES 상한 그대로).
-                _w5_names = list(relevant_npcs)
+            import wiki_store as _ws_w3
+            # [2026-09-14 W5] 이름 뒤에 **현재 위치 + 이번 턴 세력**을 붙인다(MAX_PAGES 상한 그대로).
+            _w5_names = list(relevant_npcs)
+            try:
+                for _n5 in _ws_w3.extra_entity_names(
+                        channel_id, str(getattr(ctx, "action_text", "") or "")):
+                    if _n5 not in _w5_names:
+                        _w5_names.append(_n5)
+            except Exception:
+                pass
+            _wc = _ws_w3.compile_for(channel_id, "T3", _w5_names)
+            # [2026-09-14 W3b] 두 레인 예산 공유 — 위키가 바닥보다 덜 쓴 만큼을 적어 두면
+            #   **다음 턴** Slot 9 사다리 마지막 단이 그만큼 커진다(한 턴 지연, 설계 §4).
+            try:
+                import fermentation as _fm_w3b
+                _fm_w3b.note_wiki_lane(channel_id, _wc.get("lane_used", 0),
+                                       _wc.get("lane_floor", 0))
+            except Exception:
+                pass
+            if _wc.get("text"):
+                npc_roles += "\n\n" + _wc["text"]
                 try:
-                    if getattr(_cfg, "WIKI_PLACES", False):
-                        for _n5 in _ws_w3.extra_entity_names(
-                                channel_id, str(getattr(ctx, "action_text", "") or "")):
-                            if _n5 not in _w5_names:
-                                _w5_names.append(_n5)
+                    import fermentation as _fm_w3
+                    _fm_w3.note_wiki_pages(channel_id, _wc.get("pages") or [])
                 except Exception:
                     pass
-                _wc = _ws_w3.compile_for(channel_id, "T3", _w5_names)
-                # [2026-09-14 W3b] 두 레인 예산 공유 — 위키가 바닥보다 덜 쓴 만큼을 적어 두면
-                #   **다음 턴** Slot 9 사다리 마지막 단이 그만큼 커진다(한 턴 지연, 설계 §4).
-                if getattr(_cfg, "WIKI_VECTORS", False):
-                    try:
-                        import fermentation as _fm_w3b
-                        _fm_w3b.note_wiki_lane(channel_id, _wc.get("lane_used", 0),
-                                               _wc.get("lane_floor", 0))
-                    except Exception:
-                        pass
-                if _wc.get("text"):
-                    npc_roles += "\n\n" + _wc["text"]
-                    try:
-                        import fermentation as _fm_w3
-                        _fm_w3.note_wiki_pages(channel_id, _wc.get("pages") or [])
-                    except Exception:
-                        pass
         except Exception as e:
             logger.debug("[Slot 7] wiki compile skipped: %s", e)
     else:
@@ -1400,39 +1349,13 @@ def build_34_step_prompt(ctx) -> str:
     # --- [Slot 9] Fermented History + Memory Triggers ---
     fermented_base = getattr(ctx, 'fermented_summary_text', '')
     memory_triggers = dai.get("memory_triggers", [])
-    deep_data = getattr(ctx, 'deep_memory_data', {}) or {}
-    active_triggers = deep_data.get("active_memory_triggers", [])
-    # [2026-10-26 C80] v2 — 머리 떡밥 출처 = 루트 목록(발효가 최근 N 엔트리 합집합으로 매번 다시 센다).
-    #   옛 deep 트리거는 0장 안에 얼려 보관만 한다(D11). 2단계에서 장부 읽기로 바뀐다.
-    _layers_v2 = bool(getattr(_cfg, "MEMORY_LAYERS_V2", False))
-    if _layers_v2:
-        active_triggers = (domain_manager.get_domain(channel_id).get("active_memory_triggers", [])
-                           if channel_id else []) or []
 
-    # [2026-10-26 C81] 떡밥 집 = 장부(Slot 15 `<In_Motion>` 약속 · 사안). 켜면 F1 떡밥(루트)을 머리에서 빼고, 남는 Theoria 회상
-    #   메아리에 맞는 이름을 단다(옛 이름은 회상을 미해결 떡밥이라 불렀다). 끄면 C80 상태 그대로.
-    _hooks_home = bool(getattr(_cfg, "HOOKS_LEDGER_HOME", False))
-    if _hooks_home:
-        active_triggers = []
-
+    # [2026-10-26 C81] 떡밥 집 = 장부(Slot 15 `<In_Motion>` 약속 · 사안).
+    #   Slot 9 머리에는 Theoria 회상 메아리만 올린다(옛 루트 떡밥 · chronicle hook 은퇴).
     fermented_history = fermented_base
-    _s9_head = slot9_trigger_head(memory_triggers, active_triggers,
-                                  SLOT9_RECALL_HEAD if _hooks_home else SLOT9_HOOK_HEAD_OLD)
+    _s9_head = slot9_trigger_head(memory_triggers, [], SLOT9_RECALL_HEAD)
     if _s9_head:
         fermented_history = f"{_s9_head}\n\n{fermented_base}"
-
-    # 연대기 미해결 떡밥 주입 (자동 생성분)
-    # [2026-07-02] 발효는 domain 루트에 쓰는데 여기만 ai_session_memory에서 읽어 1차 경로가
-    # 영구 빈손이었음 (chronicles[-1] 폴백이 구제해 기능은 동작). 루트 읽기로 정합.
-    # [C80 D8] v2 는 끊는다 — 장에 미해결 절이 없고, 미해결은 장부(2단계) 몫이다.
-    _chronicle_unresolved = ("" if _layers_v2 else
-                             (domain_manager.get_domain(channel_id).get("chronicle_unresolved", "") if channel_id else ""))
-    if not _chronicle_unresolved and not _layers_v2:
-        _chronicles = domain_manager.get_domain(channel_id).get("chronicles", [])
-        if _chronicles:
-            _chronicle_unresolved = _chronicles[-1].get("unresolved", "")
-    if _chronicle_unresolved:
-        fermented_history = f"[chronicle hook] {_chronicle_unresolved}\n\n{fermented_history}"
 
     # [2026-10-10 기록 정정] 렌더가 읽는 옛 기록(Slot 9 딥·발효, 최근 원문, Slot 7 상태 이력)에 걸린 정정을 Slot 9 끝에 한 번(R1·R2·R12).
     #   걸린 정정이 없으면 "" — Slot 9 바이트 그대로. 위키 T3 는 Observed 자체에 정정 줄이 들어가 있다.
@@ -2167,27 +2090,7 @@ def build_34_step_prompt(ctx) -> str:
     # =========================================================
     # 3.5. POV — Camera Eye 고정 (전지적 모드 제거)
 
-    # =========================================================
-    # 3.6. 히스토리 사칭 정화
-    # =========================================================
-    # AI 이전 응답에 PC 사칭이 포함되면 다음 응답도 패턴을 답습함
-    # → 프롬프트에 주입하기 전에 히스토리에서 사칭 문장을 선제 제거
-    # [2026-08-12 출력파생 §8] SLOT31_TAIL_INJECT 게이트 안으로 이동 — 정화된 last_response의
-    #   유일한 출구가 S31(휴면)이라 게이트 OFF에선 매 턴 전문 스캔 비용만 지출하고 결과는 버려졌다.
-    #   히스토리 주입본의 사칭 정화는 persona(:626)+orchestration 재검출이 따로 담당하므로 결손 없음.
-    #   게이트 ON이면 종전과 완전 동일 동작. (엠대쉬 댐퍼는 이 위에서 raw를 이미 읽었으므로 무영향.)
     pc_name = getattr(ctx, 'user_mask', '') or ''
-    _domain_data = getattr(ctx, 'domain_data', {}) or {}
-    impersonation_enabled = _domain_data.get("settings", {}).get("impersonation_filter", True)
-    if (getattr(_cfg, "SLOT31_TAIL_INJECT", False)
-            and impersonation_enabled and pc_name and pc_name != 'Unknown'):
-        from response_processor import filter_pc_impersonation
-        pc_names_list = [pc_name]
-        if last_response:
-            cleaned, violations = filter_pc_impersonation(last_response, pc_names_list)
-            if violations:
-                last_response = cleaned
-                logger.info(f"[History Sanitize] last_response: {len(violations)} impersonation(s) removed")
 
     # =========================================================
     # 4. 동적 슬롯 주입 실행

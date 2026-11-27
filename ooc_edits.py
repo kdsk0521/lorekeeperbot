@@ -214,38 +214,11 @@ def _knows_edit(channel_id: str, key: str, action: str, value: Any) -> str:
     action = str(action or "add").strip().lower()
     if action in ("add", "set", "append"):
         domain_manager.update_npc_knowledge(channel_id, key, {"knows": [text]})
-        if getattr(config, "MEMORY_CURRENT", False):
-            # [2026-10-27 C85] 페이지 Knowledge 에도(장기 앎 집). knows 는 20개 상한에 밀린다.
-            return f"지식: {key} 이제 앎 — {text[:60]}" + (" (페이지에도)" if _page_knows_add(channel_id, key, text) else "")
-        return f"지식: {key} 이제 앎 — {text[:60]}"
+        # [2026-10-27 C85] 페이지 Knowledge 에도(장기 앎 집). knows 는 20개 상한에 밀린다.
+        return f"지식: {key} 이제 앎 — {text[:60]}" + (" (페이지에도)" if _page_knows_add(channel_id, key, text) else "")
     if action != "remove":
         return f"⚠ 지식: {key} — '{action}'은 못 해(add·remove)"
-    if getattr(config, "MEMORY_CURRENT", False):
-        return _knows_remove_both(channel_id, key, text)   # [2026-10-27 C85] 두 집 다
-    d = domain_manager.get_domain(channel_id)
-    # [2026-10-12 C32] 지식은 마음 키에 산다 — 보이는 이름(몸)을 한 번 돌린다. 빈 몸이면 지울 것이 없다.
-    _mkey = domain_manager._mind(channel_id, key)
-    if not _mkey:
-        return f"⚠ 지식: {key} — 지금 그 몸엔 마음이 없어"
-    kn = (d.get("npc_knowledge") or {}).get(_mkey)
-    items = list((kn or {}).get("knows") or [])
-    q = _norm(text)
-    hit = [i for i, it in enumerate(items) if _norm(it) == q]
-    if not hit:
-        hit = [i for i, it in enumerate(items) if q and (q in _norm(it) or _norm(it) in q)]
-    if not hit:
-        return f"⚠ 지식: {key} — '{text[:40]}'에 맞는 기록이 없어"
-    if len(hit) > 1:
-        return f"⚠ 지식: {key} — '{text[:40]}'에 맞는 줄이 {len(hit)}개라 못 골라"
-    gone = items.pop(hit[0])
-    kn["knows"] = items
-    d["npc_knowledge"][_mkey] = kn
-    domain_manager.save_domain(channel_id, d)
-    try:
-        domain_manager._mirror_knowledge(channel_id, _mkey, kn)
-    except Exception as _e_mk:
-        logger.debug(f"[OOC] 지식 미러 skip: {_e_mk}")
-    return f"지식: {key} 모름으로 — {str(gone)[:60]}"
+    return _knows_remove_both(channel_id, key, text)   # [2026-10-27 C85] 두 집 다
 
 
 def apply_npc_edits(channel_id: str, uid: str, edits: List[Dict[str, Any]]) -> List[str]:
@@ -887,9 +860,8 @@ def world_state_for_edit(channel_id: str, ooc_text: str = "", knows_cap: int = 3
                                                                     if isinstance(a, str)]
             if any(f and len(f) >= 2 and f in txt for f in forms):
                 ks = list(((kn_all.get(domain_manager._mind(channel_id, name)) or {}).get("knows") or []))[-20:]
-                if getattr(config, "MEMORY_CURRENT", False):
-                    # [2026-10-27 C85] 페이지 Knowledge 도 — 편집 콜이 지울 줄을 그대로 옮겨 적게.
-                    ks = ks + [x for x in _page_knows(channel_id, name) if x not in ks]
+                # [2026-10-27 C85] 페이지 Knowledge 도 — 편집 콜이 지울 줄을 그대로 옮겨 적게.
+                ks = ks + [x for x in _page_knows(channel_id, name) if x not in ks]
                 if ks:
                     picked[name] = ks
         if picked:

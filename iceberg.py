@@ -366,55 +366,7 @@ _DISSOCIATION_NOTATION = {
     "severe":   "consciousness | ♪ pp, largo, legato | ▶ long-take, back-to-back [low_key, grey, washed] | ◎ spotlight",
 }
 
-_LAYER_RENAMES = {
-    "Surface": "▸usual(80%)",
-    "Adaptation": "▸repeat-pattern",
-    "Core": "▸only-at-the-edge",
-    "Lack": "▸beneath the surface",
-}
-
-
-def _rename_layer_labels(deep_read: str) -> str:
-    """4층 분석 레이블 → 렌더링 가중치 교체."""
-    result = deep_read
-    for eng, kor in _LAYER_RENAMES.items():
-        result = result.replace(f"{eng}:", f"{kor}:")
-        result = result.replace(f"{eng}：", f"{kor}:")
-    return result
-
-
-def _filter_deep_read_by_depth(deep_read: str, depth: float) -> str:
-    """depth에 따라 deep_read 노출 범위를 제한."""
-    if depth >= 0.8:
-        return ""
-    renamed = _rename_layer_labels(deep_read)
-    if depth >= 0.6:
-        # ▸usual only
-        lines = renamed.split("▸")
-        kept = [lines[0]]  # prefix before first ▸
-        for part in lines[1:]:
-            if part.startswith("usual"):
-                kept.append("▸" + part)
-        return "".join(kept).strip()
-    if depth >= 0.4:
-        # ▸usual + ▸repeat-pattern
-        lines = renamed.split("▸")
-        kept = [lines[0]]
-        for part in lines[1:]:
-            if part.startswith("usual") or part.startswith("repeat-pattern"):
-                kept.append("▸" + part)
-        return "".join(kept).strip()
-    if depth >= 0.2:
-        # ▸only-at-the-edge included
-        lines = renamed.split("▸")
-        kept = [lines[0]]
-        for part in lines[1:]:
-            if not part.startswith("beneath the surface"):
-                kept.append("▸" + part)
-        return "".join(kept).strip()
-    # depth < 0.2: 전부 노출
-    return renamed
-
+# [2026-11-26] DEEPREAD_EMIT 구 경로 은퇴로 _LAYER_RENAMES / _rename_layer_labels / _filter_deep_read_by_depth 제거.
 
 # 색 변조 vocab (Phase 1: per-NPC 빛 진폭 — warm-cluster 깸, Phase 2 compositor 입력 먹이)
 # 트리플 = NPC에게 내리쬐는 빛: [lighting 세팅, hue 색온도, saturation 강도]
@@ -534,7 +486,6 @@ def translate_psyche_states(
         relation = state.get("relation", {})
         if not isinstance(relation, dict):
             relation = {}
-        deep = state.get("deep_read", "")
 
         # ♪▶◎ notation 줄 (soma는 항상 수면 위)
         notations = []
@@ -609,16 +560,6 @@ def translate_psyche_states(
         _rsp = state.get("response")
         if _is_fg and isinstance(_rsp, str) and _rsp.strip():
             lines.append(f"  answers: {_rsp.strip()}")
-
-        # deep_read: 상류 전용(DEEPREAD_EMIT=False). True면 구 경로(depth 필터+B3 제약) 유지.
-        if getattr(config, "DEEPREAD_EMIT", False) and deep and isinstance(deep, str):
-            filtered = _filter_deep_read_by_depth(deep, depth)
-            if filtered:
-                lines.append(f"  └ {filtered}")
-                if depth < 0.2:
-                    lines.append("    [irreducible: a reaction only this character, this moment makes; irreducible, not performed.]")
-                elif depth < 0.4:
-                    lines.append("    [through action, reflex, bodily response; the naming and the psych vocabulary stay with the narrator, out of the prose.]")
 
         # resurfacing: fg 한정(구 경로는 depth<0.6). 상류 소비자가 없어 방출을 끊으면 죽은 배선이 된다.
         resurface = state.get("resurfacing")
@@ -1940,15 +1881,10 @@ def translate_npc_knowledge(npc_knowledge: Optional[dict]) -> str:
         knows = info.get("knows", [])
         if knows and isinstance(knows, list):
             parts_k.append(f"  knows: {', '.join(str(k) for k in knows)}")
-        # [V10 지식 lite] suspects(의심, 불확실) — 플래그 ON 시만. 확신(knows)과 구분.
-        try:
-            import config as _cfg_kb
-            if getattr(_cfg_kb, "V10_KNOWLEDGE_BOUNDARY_INJECT", False):
-                suspects = info.get("suspects", [])
-                if suspects and isinstance(suspects, list):
-                    parts_k.append(f"  suspects (unsure): {', '.join(str(s) for s in suspects)}")
-        except Exception:
-            pass
+        # [V10 지식 lite] suspects(의심, 불확실) — 확신(knows)과 구분.
+        suspects = info.get("suspects", [])
+        if suspects and isinstance(suspects, list):
+            parts_k.append(f"  suspects (unsure): {', '.join(str(s) for s in suspects)}")
         secrets = _secret_surfaces(info)
         if secrets:
             parts_k.append(f"  hides: {', '.join(secrets)}")

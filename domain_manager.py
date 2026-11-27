@@ -5,6 +5,7 @@ Consolidates: domain_io, domain_participant, domain_content, character_sheet
 """
 
 import os
+import copy
 import json
 import re
 import logging
@@ -342,12 +343,12 @@ def notebook_render(nb, shared=None, shared_journal_tail: int = NOTEBOOK_SHARED_
 
 def get_notebook_shared(channel_id: str) -> Dict[str, Any]:
     """채널 스코프(공유) 노트북 섹션. 자리만 판 상태 — 쓰는 곳 0(P2+에서 채운다)."""
-    return notebook_parse(get_domain(channel_id).get("notebook_shared"))
+    return notebook_parse(_peek_domain(channel_id).get("notebook_shared"))
 
 
 def get_notebook_data(channel_id: str, user_id: str = "") -> Dict[str, Any]:
     """노트북 정본 dict. 옛 텍스트가 저장돼 있으면 읽는 김에 파싱만 한다(쓰지 않음)."""
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     if user_id:
         p = d.get("participants", {}).get(user_id, {})
         nb = p.get("notebook")
@@ -414,7 +415,7 @@ VALID_MATURE_MODES = {"normal", "gore", "nsfw", "gore_nsfw"}
 
 def get_mature_mode(channel_id: str) -> str:
     """현재 채널의 성인 콘텐츠 모드를 반환합니다. (settings.scene_type 사용)"""
-    settings: Dict[str, Any] = get_domain(channel_id).get("settings", {})
+    settings: Dict[str, Any] = _peek_domain(channel_id).get("settings", {})
     return settings.get("scene_type", "normal")
 
 def set_mature_mode(channel_id: str, mode: str) -> bool:
@@ -434,21 +435,8 @@ def set_mature_mode(channel_id: str, mode: str) -> bool:
     update_settings(channel_id, scene_type=mode)
     return True
 
-def get_domain(channel_id: str) -> Dict[str, Any]:
-    _t0 = time.perf_counter()
-    try:
-        return _get_domain(channel_id)
-    finally:
-        _tt.dm("get", channel_id, time.perf_counter() - _t0)
-
-
-def _get_domain(channel_id: str) -> Dict[str, Any]:
-    # 캐시에서 먼저 조회
-    cached = cache.get_session(channel_id)
-    if cached is not None:
-        return cached
-
-    # 캐시 미스: 파일에서 로드
+def _load_domain_into_cache(channel_id: str) -> Dict[str, Any]:
+    """캐시 미스 시 state.json 로드 + 레거시 키 정리 + 기본값 보충 후 캐시에 적재."""
     default = _get_default_session()
     data = load_json(get_session_file_path(channel_id), default)
 
@@ -463,9 +451,47 @@ def _get_domain(channel_id: str) -> Dict[str, Any]:
         if k not in data:
             data[k] = default[k]
 
-    # 캐시에 저장
     cache.set_session(channel_id, data)
     return data
+
+
+def _peek_domain(channel_id: str) -> Dict[str, Any]:
+    """읽기 전용 내부 조회 — 캐시 히트 시 deepcopy 없이 참조만 반환 (절대 수정 금지)."""
+    _t0 = time.perf_counter()
+    try:
+        cached = cache.peek_session(channel_id)
+        if cached is not None:
+            return cached
+        _load_domain_into_cache(channel_id)
+        return cache.peek_session(channel_id) or _get_default_session()
+    finally:
+        _tt.dm("get", channel_id, time.perf_counter() - _t0)
+
+
+def _get_domain_field(channel_id: str, key: str, default: Any = None) -> Any:
+    """단일 키만 안전하게 deepcopy해서 꺼낸다 (세션 전체 deepcopy 회피)."""
+    d = _peek_domain(channel_id)
+    if key not in d:
+        return copy.deepcopy(default)
+    return copy.deepcopy(d[key])
+
+
+def get_domain(channel_id: str) -> Dict[str, Any]:
+    _t0 = time.perf_counter()
+    try:
+        return _get_domain(channel_id)
+    finally:
+        _tt.dm("get", channel_id, time.perf_counter() - _t0)
+
+
+def _get_domain(channel_id: str) -> Dict[str, Any]:
+    # 캐시에서 먼저 조회 (수정 가능한 전체 사본)
+    cached = cache.get_session(channel_id)
+    if cached is not None:
+        return cached
+
+    # 캐시 미스: 파일에서 로드 후 캐시 적재
+    return _load_domain_into_cache(channel_id)
 
 # =========================================================
 # 3. DOMAIN METADATA & RETRY CONTEXT
@@ -479,7 +505,7 @@ def save_last_execution_context(channel_id: str, context: Dict[str, Any]) -> Non
 
 def get_last_execution_context(channel_id: str) -> Optional[Dict[str, Any]]:
     """마지막 실행 컨텍스트를 조회합니다."""
-    return get_domain(channel_id).get("last_execution_context")
+    return _get_domain_field(channel_id, "last_execution_context", None)
 
 def save_domain(channel_id: str, data: Dict[str, Any]) -> bool:
     _t0 = time.perf_counter()
@@ -490,11 +516,7 @@ def save_domain(channel_id: str, data: Dict[str, Any]) -> bool:
 
 
 def _save_domain(channel_id: str, data: Dict[str, Any]) -> bool:
-    """세션 데이터 저장 (파일 + 캐시 동기화)
-
-    [V10 Sprint 0] JSON 저장 성공 후 SQLite에도 미러(dual-write).
-    SQLite 실패는 봇에 영향 없음 — JSON이 진실의 원천. 롤백 = 아래 dual-write 블록 삭제.
-    """
+    """세션 데이터 저장 (state.json 원자적 기록 + 인메모리 캐시 동기화)."""
     # [V10 P4] 이음매 — 세 키가 dict에 있으면 행으로 보내고 dict에서 뺀다.
     # !다시·!복구·reset_domain·apply_ferment_result 등 세 키를 dict에 넣는 모든 옛 경로가
     # 여기 하나를 통과한다. save_json 앞이어야 JSON에 안 남는다.
@@ -504,14 +526,6 @@ def _save_domain(channel_id: str, data: Dict[str, Any]) -> bool:
     if not save_json(get_session_file_path(channel_id), data):
         return False
     cache.set_session(channel_id, data)
-
-    # [V10 Sprint 0] Dual-write to SQLite (shadow mirror, 읽기는 아직 JSON)
-    try:
-        import sqlite_store
-        sqlite_store.write_session(channel_id, data)
-    except Exception as _e:
-        logging.debug(f"[V10] dual-write skipped: {_e}")
-
     return True
 
 # =========================================================
@@ -570,21 +584,15 @@ def _merge_ferment_history(live: list, before: list, after: list) -> list:
 # =========================================================
 _HISTORY_ROW_KEYS = ("fermented_history", "deep_memory", "deep_memory_data")
 
-if getattr(config, "V10_HISTORY_STRIP_JSON", False) and not getattr(config, "V10_HISTORY_READ_FROM_SQLITE", False):
-    logging.error("[V10] V10_HISTORY_STRIP_JSON=True인데 V10_HISTORY_READ_FROM_SQLITE=False — "
-                  "JSON에서 뺀 키를 읽을 곳이 없다. config를 맞춰라.")
-
 
 def _route_history_keys_to_rows(channel_id: str, data: Dict[str, Any]) -> None:
     """[V10 P4] dict에 세 키가 있으면 행으로 보내고 dict에서 뺀다.
 
     행 쓰기 실패 시 그 키를 JSON에 남긴다(퇴화 모드 — 다음 save에서 재시도).
-    STRIP OFF(롤백)면 행에는 계속 쓰되 pop만 안 한다 = P3 dual 그대로.
     """
     present = [k for k in _HISTORY_ROW_KEYS if k in data]
     if not present:
         return
-    strip = bool(getattr(config, "V10_HISTORY_STRIP_JSON", False))
     try:
         import sqlite_store
     except Exception as _e:
@@ -601,12 +609,11 @@ def _route_history_keys_to_rows(channel_id: str, data: Dict[str, Any]) -> None:
         dat = data.get("deep_memory_data", cur.get("data", {})) or {}
         ok_d = sqlite_store.sync_deep(channel_id, nar if isinstance(nar, str) else str(nar),
                                       dat if isinstance(dat, dict) else {})
-    if strip:
-        if ok_f:
-            data.pop("fermented_history", None)
-        if ok_d:
-            data.pop("deep_memory", None)
-            data.pop("deep_memory_data", None)
+    if ok_f:
+        data.pop("fermented_history", None)
+    if ok_d:
+        data.pop("deep_memory", None)
+        data.pop("deep_memory_data", None)
     if not (ok_f and ok_d):
         logging.error("[V10] history rows write failed (fermented=%s deep=%s) — keys kept in JSON for retry",
                       ok_f, ok_d)
@@ -618,8 +625,6 @@ def _migrate_legacy_history_keys(channel_id: str, data: Dict[str, Any]) -> None:
     행이 비었으면 파일 값을 행으로 이주, 행이 이미 있으면 파일 값은 stale 사본이므로 버린다.
     파일 재쓰기는 하지 않는다(다음 save_domain이 자연히 뺀다).
     주의: 여기서 get_fermented_history/get_deep_memory(게터)를 쓰면 get_domain 재귀다 — sqlite_store 직접."""
-    if not getattr(config, "V10_HISTORY_STRIP_JSON", False):
-        return
     if not any(k in data for k in _HISTORY_ROW_KEYS):
         return
     try:
@@ -690,7 +695,7 @@ def reset_domain(channel_id: str) -> None:
 
 # Export Indices
 def get_last_export_idx(channel_id: str) -> int:
-    return get_domain(channel_id).get("last_export_idx", 0)
+    return _peek_domain(channel_id).get("last_export_idx", 0)
 
 def set_last_export_idx(channel_id: str, idx: int) -> None:
     d = get_domain(channel_id)
@@ -698,7 +703,7 @@ def set_last_export_idx(channel_id: str, idx: int) -> None:
     save_domain(channel_id, d)
 
 def get_last_chronicle_idx(channel_id: str) -> int:
-    return get_domain(channel_id).get("last_chronicle_idx", 0)
+    return _peek_domain(channel_id).get("last_chronicle_idx", 0)
 
 def set_last_chronicle_idx(channel_id: str, idx: int) -> None:
     d = get_domain(channel_id)
@@ -709,7 +714,7 @@ def set_last_chronicle_idx(channel_id: str, idx: int) -> None:
 # 인덱스 커서가 못 쓰인다(앞이 잘리면 인덱스 밀림) → 타임스탬프 워터마크로 증분 추적.
 def get_last_chronicle_export_ts(channel_id: str) -> float:
     try:
-        return float(get_domain(channel_id).get("last_chronicle_export_ts", 0.0) or 0.0)
+        return float(_peek_domain(channel_id).get("last_chronicle_export_ts", 0.0) or 0.0)
     except (TypeError, ValueError):
         return 0.0
 
@@ -721,7 +726,7 @@ def set_last_chronicle_export_ts(channel_id: str, ts: float) -> None:
 # [2026-10-26 C80] 연대기 장은 롤링 없이 쌓인다 — 증분 내보내기는 장 id 워터마크.
 def get_last_chronicle_export_chapter(channel_id: str) -> int:
     try:
-        return int(get_domain(channel_id).get("last_chronicle_export_chapter", 0) or 0)
+        return int(_peek_domain(channel_id).get("last_chronicle_export_chapter", 0) or 0)
     except (TypeError, ValueError):
         return 0
 
@@ -781,8 +786,7 @@ def get_lore_original(channel_id: str) -> Optional[str]:
 # [V4 Deep Analysis]
 def get_lore_summary_data(channel_id: str) -> Dict[str, Any]:
     """구체적인 로어 요약 데이터(Theme, Anomaly Seeds 등)를 반환합니다."""
-    d = get_domain(channel_id)
-    return d.get("lore_summary_data", {})
+    return _get_domain_field(channel_id, "lore_summary_data", {})
 
 def set_lore_summary_data(channel_id: str, data: Dict[str, Any]) -> None:
     """구체적인 로어 요약 데이터를 저장합니다."""
@@ -792,8 +796,7 @@ def set_lore_summary_data(channel_id: str, data: Dict[str, Any]) -> None:
 
 def get_lore_chunks(channel_id: str) -> list:
     """청크 분할된 로어 데이터를 반환합니다."""
-    d = get_domain(channel_id)
-    return d.get("lore_chunks", [])
+    return _get_domain_field(channel_id, "lore_chunks", [])
 
 def set_lore_chunks(channel_id: str, chunks: list) -> None:
     """청크 분할된 로어 데이터를 저장합니다."""
@@ -956,10 +959,9 @@ def _npc_sheet_gate(channel_id: str, npc_name: str, data: Dict[str, Any]) -> Non
         authored = wiki_store.is_authored_page(channel_id, pid)
         data["source"] = _authored_source(data.get("source")) if authored else "session"
         _keep_seed = _seed or (_seed_now and not _wrote)
-        if authored or getattr(config, "WIKI_PAGES", False):
-            wiki_store.ensure_page(channel_id, "character", npc_name, aliases=aliases,
-                                   source=(wiki_store.SEED_SOURCE if _keep_seed else data["source"]),
-                                   turn=turn)
+        wiki_store.ensure_page(channel_id, "character", npc_name, aliases=aliases,
+                               source=(wiki_store.SEED_SOURCE if _keep_seed else data["source"]),
+                               turn=turn)
     except Exception as _e:
         logging.warning(f"[Wiki] npc sheet gate 실패: {channel_id}/{npc_name}: {_e}")
         data["source"] = derive_npc_source(data)
@@ -1066,8 +1068,6 @@ def _wiki_rename_npc(channel_id: str, old_name: str, new_name: str, data: Dict[s
 
 
 def _wiki_mark_deleted(channel_id: str, npc_name: str) -> None:
-    if not getattr(config, "WIKI_PAGES", False):
-        return
     try:
         import wiki_store
         wiki_store.mark_page_deleted(channel_id, "character", npc_name)
@@ -1119,19 +1119,18 @@ def _mirror_npc(channel_id: str, npc_name: str, data: Dict[str, Any]) -> None:
         logging.debug(f"[V10] npc mirror skipped: {_e}")
 
 def get_npcs(channel_id: str) -> Dict[str, Dict[str, Any]]:
-    """[V10] 플래그 ON 시 read-through: SQLite 우선, 없으면 JSON 폴백 + lazy migration."""
-    if getattr(config, "V10_NPCS_READ_FROM_SQLITE", False):
-        try:
-            import sqlite_store
-            npcs = sqlite_store.read_npcs(channel_id)
-            if npcs is not None:
-                return _npc_read_view(channel_id, npcs)
-            npcs_json = get_domain(channel_id).get("npcs", {})
-            for _name, _data in npcs_json.items():
-                _mirror_npc(channel_id, _name, _data)
-            return _npc_read_view(channel_id, npcs_json)
-        except Exception as _e:
-            logging.warning(f"[V10] npcs read-through 실패, JSON 폴백: {_e}")
+    """[V10] SQLite 정본 읽기. 빈 테이블이면 JSON 폴백 + lazy migration, DB 장애 시 JSON 폴백."""
+    try:
+        import sqlite_store
+        npcs = sqlite_store.read_npcs(channel_id)
+        if npcs is not None:
+            return _npc_read_view(channel_id, npcs)
+        npcs_json = get_domain(channel_id).get("npcs", {})
+        for _name, _data in npcs_json.items():
+            _mirror_npc(channel_id, _name, _data)
+        return _npc_read_view(channel_id, npcs_json)
+    except Exception as _e:
+        logging.warning(f"[V10] npcs read-through 실패, JSON 폴백: {_e}")
     return _npc_read_view(channel_id, get_domain(channel_id).get("npcs", {}))
 
 # =========================================================
@@ -1139,30 +1138,28 @@ def get_npcs(channel_id: str) -> Dict[str, Dict[str, Any]]:
 # =========================================================
 
 def get_fermented_history(channel_id: str) -> list:
-    """[V10 P4] 행이 정본. 행 [] = 데이터 없음(정상). 행 None = 실패 → JSON에 남은 키로 퇴화 폴백."""
-    if getattr(config, "V10_HISTORY_READ_FROM_SQLITE", False):
-        try:
-            import sqlite_store
-            rows = sqlite_store.read_fermented(channel_id)
-            if rows is not None:
-                return rows
-            logging.error("[V10] fermented row read failed — falling back to JSON leftovers (%s)", channel_id)
-        except Exception as _e:
-            logging.warning(f"[V10] fermented read-through 실패, JSON 폴백: {_e}")
+    """[V10 P4] 행이 정본. 행 [] = 데이터 없음(정상). 행 None/예외 = 실패 → JSON 잔여 키로 퇴화 폴백."""
+    try:
+        import sqlite_store
+        rows = sqlite_store.read_fermented(channel_id)
+        if rows is not None:
+            return rows
+        logging.error("[V10] fermented row read failed — falling back to JSON leftovers (%s)", channel_id)
+    except Exception as _e:
+        logging.warning(f"[V10] fermented read-through 실패, JSON 폴백: {_e}")
     return get_domain(channel_id).get("fermented_history", []) or []
 
 
 def get_deep_memory(channel_id: str) -> tuple:
     """[V10 P4] (narrative, data). 계약은 get_fermented_history와 동형."""
-    if getattr(config, "V10_HISTORY_READ_FROM_SQLITE", False):
-        try:
-            import sqlite_store
-            row = sqlite_store.read_deep(channel_id)
-            if row is not None:
-                return (row.get("narrative") or "", row.get("data") or {})
-            logging.error("[V10] deep row read failed — falling back to JSON leftovers (%s)", channel_id)
-        except Exception as _e:
-            logging.warning(f"[V10] deep read-through 실패, JSON 폴백: {_e}")
+    try:
+        import sqlite_store
+        row = sqlite_store.read_deep(channel_id)
+        if row is not None:
+            return (row.get("narrative") or "", row.get("data") or {})
+        logging.error("[V10] deep row read failed — falling back to JSON leftovers (%s)", channel_id)
+    except Exception as _e:
+        logging.warning(f"[V10] deep read-through 실패, JSON 폴백: {_e}")
     d = get_domain(channel_id)
     return (d.get("deep_memory", "") or "", d.get("deep_memory_data", {}) or {})
 
@@ -1895,7 +1892,7 @@ def attitude_from_bond(bond: Any) -> str:
 def _relation_turn(channel_id: str) -> int:
     """엣지 시계에 쓸 현재 턴 — world_state.turn_index."""
     try:
-        return int((get_domain(channel_id).get("world_state") or {}).get("turn_index", 0) or 0)
+        return int((_peek_domain(channel_id).get("world_state") or {}).get("turn_index", 0) or 0)
     except Exception:
         return 0
 
@@ -1904,7 +1901,7 @@ def get_pc_masks(channel_id: str) -> set:
     """참가자 마스크 집합 — 엣지 방향 가드의 기준(PC 노드)."""
     out = set()
     try:
-        for _p in (get_domain(channel_id).get("participants") or {}).values():
+        for _p in (_peek_domain(channel_id).get("participants") or {}).values():
             if isinstance(_p, dict) and _p.get("mask"):
                 out.add(str(_p["mask"]))
     except Exception:
@@ -1936,7 +1933,7 @@ def pc_registry(channel_id: str) -> Dict[str, Dict[str, Any]]:
         return reg
     try:
         import wiki_store
-        for uid, p in (get_domain(channel_id).get("participants") or {}).items():
+        for uid, p in (_peek_domain(channel_id).get("participants") or {}).items():
             m = str((p or {}).get("mask") or "").strip() if isinstance(p, dict) else ""
             if m not in reg:
                 continue
@@ -2835,7 +2832,7 @@ def update_npc_knowledge(channel_id: str, npc_name: str, knowledge_data: Dict[st
     # [2026-09-14 S5a] 출처 원장 — 근사중복 흡수·20개 트림을 **통과해 실제로 남은** 신규 항목만.
     # 흡수돼 사라진 표면형 변형은 출처를 남기지 않는다(원장이 knows 실물과 어긋나지 않게).
     try:
-        if getattr(config, "V10_FACT_SOURCES", False) and isinstance(src, dict):
+        if isinstance(src, dict):
             _new_facts = [k for k in d["npc_knowledge"][npc_name].get("knows", [])
                           if k not in old_knows]
             if _new_facts:
@@ -2994,19 +2991,18 @@ def get_npc_knowledge(channel_id: str) -> Dict[str, Dict]:
 def _npc_knowledge_raw(channel_id: str) -> Dict[str, Dict]:
     """저장된 전체 NPC 지식 상태(키 = 저장 키 = 마음). 쓰기 경로(전파)용.
 
-    [V10] 플래그 ON 시 read-through: SQLite 우선, 없으면 JSON 폴백 + lazy migration."""
-    if getattr(config, "V10_KNOWLEDGE_READ_FROM_SQLITE", False):
-        try:
-            import sqlite_store
-            kns = sqlite_store.read_knowledge_all(channel_id)
-            if kns is not None:
-                return kns
-            kn_json = get_domain(channel_id).get("npc_knowledge", {})
-            for _name, _kn in kn_json.items():
-                _mirror_knowledge(channel_id, _name, _kn)
-            return kn_json
-        except Exception as _e:
-            logging.warning(f"[V10] knowledge read-through 실패, JSON 폴백: {_e}")
+    [V10] SQLite 정본 읽기. 빈 테이블이면 JSON 폴백 + lazy migration, DB 장애 시 JSON 폴백."""
+    try:
+        import sqlite_store
+        kns = sqlite_store.read_knowledge_all(channel_id)
+        if kns is not None:
+            return kns
+        kn_json = get_domain(channel_id).get("npc_knowledge", {})
+        for _name, _kn in kn_json.items():
+            _mirror_knowledge(channel_id, _name, _kn)
+        return kn_json
+    except Exception as _e:
+        logging.warning(f"[V10] knowledge read-through 실패, JSON 폴백: {_e}")
     d = get_domain(channel_id)
     return d.get("npc_knowledge", {})
 
@@ -3017,14 +3013,13 @@ def get_npc_knowledge_for(channel_id: str, npc_name: str) -> Optional[Dict]:
     npc_name = _mind(channel_id, npc_name)      # [2026-10-12 C32]
     if not npc_name:
         return None
-    if getattr(config, "V10_KNOWLEDGE_READ_FROM_SQLITE", False):
-        try:
-            import sqlite_store
-            kn = sqlite_store.read_knowledge(channel_id, npc_name)
-            if kn is not None:
-                return kn
-        except Exception as _e:
-            logging.warning(f"[V10] knowledge 단건 read-through 실패, JSON 폴백: {_e}")
+    try:
+        import sqlite_store
+        kn = sqlite_store.read_knowledge(channel_id, npc_name)
+        if kn is not None:
+            return kn
+    except Exception as _e:
+        logging.warning(f"[V10] knowledge 단건 read-through 실패, JSON 폴백: {_e}")
     return d.get("npc_knowledge", {}).get(npc_name)
 
 def propagate_npc_knowledge(channel_id: str, scene_npcs: list) -> int:
@@ -3091,27 +3086,17 @@ def propagate_npc_knowledge(channel_id: str, scene_npcs: list) -> int:
             #   같은 사실이 매 턴 재전파(suspects 중복 누적 + 턴마다 불필요한 save_domain·bulk upsert). 꼬리를 떼고 비교.
             _via_re = re.compile(r"\s*\(via [^)]*\)\s*$")
             existing_b = {_via_re.sub("", str(x)) for x in kn_b.get("knows", [])}
-            if getattr(config, "V10_KNOWLEDGE_BOUNDARY_INJECT", False):
-                # [V10 지식 lite] 들은 건 의심(suspects)으로 착지 — 직접 목격해야 knows 승격(정보 비대칭)
-                _sus_list = list(kn_b.get("suspects", []) or [])
-                existing_sus = {_via_re.sub("", str(x)) for x in _sus_list}
-                new_facts = [f for f in _shareable_b
-                             if _via_re.sub("", str(f)) not in existing_b and _via_re.sub("", str(f)) not in existing_sus][:3]
-                if new_facts:
-                    tagged = [f"{_via_re.sub('', str(f))} (via {vis_a})" for f in new_facts]
-                    kn_b_updated = dict(kn_b)
-                    kn_b_updated["suspects"] = (_sus_list + tagged)[-20:]
-                    all_knowledge[npc_b] = kn_b_updated
-                    propagated += len(new_facts)
-            else:
-                new_facts = [f for f in _shareable_b if _via_re.sub("", str(f)) not in existing_b][:3]
-                if new_facts:
-                    tagged = [f"{_via_re.sub('', str(f))} (via {vis_a})" for f in new_facts]
-                    merged = list(kn_b.get("knows", []) or []) + tagged
-                    kn_b_updated = dict(kn_b)
-                    kn_b_updated["knows"] = merged[-20:]
-                    all_knowledge[npc_b] = kn_b_updated
-                    propagated += len(new_facts)
+            # [V10 지식 lite] 들은 건 의심(suspects)으로 착지 — 직접 목격해야 knows 승격(정보 비대칭)
+            _sus_list = list(kn_b.get("suspects", []) or [])
+            existing_sus = {_via_re.sub("", str(x)) for x in _sus_list}
+            new_facts = [f for f in _shareable_b
+                         if _via_re.sub("", str(f)) not in existing_b and _via_re.sub("", str(f)) not in existing_sus][:3]
+            if new_facts:
+                tagged = [f"{_via_re.sub('', str(f))} (via {vis_a})" for f in new_facts]
+                kn_b_updated = dict(kn_b)
+                kn_b_updated["suspects"] = (_sus_list + tagged)[-20:]
+                all_knowledge[npc_b] = kn_b_updated
+                propagated += len(new_facts)
 
     if propagated > 0:
         d = get_domain(channel_id)
@@ -3256,7 +3241,7 @@ def update_npc_imprints(channel_id: str, imprints: Dict[str, Dict[str, str]], tu
 
 def get_npc_imprints(channel_id: str) -> Dict[str, list]:
     """전체 NPC 행동 각인 조회"""
-    return get_domain(channel_id).get("npc_imprints", {})
+    return _get_domain_field(channel_id, "npc_imprints", {})
 
 # Rules & Genres
 def get_rules(channel_id: str) -> str:
@@ -3356,7 +3341,7 @@ def normalize_active_genres(genres_raw: Any) -> List[str]:
 
 def get_active_genres(channel_id: str) -> Any:
     """세션에 저장된 active_genres 원본 값을 반환."""
-    return get_domain(channel_id).get("active_genres", ["noir"])
+    return _get_domain_field(channel_id, "active_genres", ["noir"])
 
 
 def get_active_genre_list(channel_id: str) -> List[str]:
@@ -3370,17 +3355,17 @@ def set_active_genres(channel_id: str, genres: Any) -> None:
     save_domain(channel_id, d)
 
 def get_custom_tone(channel_id: str) -> Optional[str]:
-    return get_domain(channel_id).get("custom_tone")
+    return _peek_domain(channel_id).get("custom_tone")
 
 def set_custom_tone(channel_id: str, tone: Optional[str]) -> None:
     d = get_domain(channel_id)
     d["custom_tone"] = tone
     save_domain(channel_id, d)
 
-def get_rules_mode(channel_id: str) -> str: return get_domain(channel_id).get("rules_mode", "default")
+def get_rules_mode(channel_id: str) -> str: return _peek_domain(channel_id).get("rules_mode", "default")
 
 def get_growth_system(channel_id: str) -> str:
-    settings: Dict[str, Any] = get_domain(channel_id).get("settings", {})
+    settings: Dict[str, Any] = _peek_domain(channel_id).get("settings", {})
     return settings.get("growth_system", "default")
 
 
@@ -3431,19 +3416,19 @@ def update_participant(channel_id: str, user, reset: bool = False, **kwargs) -> 
     return True
 
 def get_participant_data(channel_id: str, user_id: str) -> Optional[Dict[str, Any]]:
-    participants: Dict[str, Any] = get_domain(channel_id).get("participants", {})
+    participants: Dict[str, Any] = _peek_domain(channel_id).get("participants", {})
     p = participants.get(str(user_id))
     if p is not None and not isinstance(p, dict):
         raise ValueError(f"Corrupted Participant Data for {user_id}: Expected dict, got {type(p).__name__} ({p})")
-    return p
+    return copy.deepcopy(p) if p is not None else None
 
 def get_active_participants(channel_id: str) -> Dict[str, Any]:
     """[V7] 활성 상태인 플레이어 데이터만 반환"""
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     active = {}
     for uid, p in d.get("participants", {}).items():
         if p.get("status") == "active":
-            active[uid] = p
+            active[uid] = copy.deepcopy(p)
     return active
 
 def get_participant_status(channel_id: str, uid: str) -> str:
@@ -3838,12 +3823,11 @@ _CARRY_WORLD = ("rules_text", "location_rules", "vessel_arm")   # [C116 1c] 깃�
 
 
 def redo_carry(channel_id: str) -> Dict[str, Any]:
-    import copy as _copy
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     st = d.get("settings") or {}
     wb = (d.get("world_state") or {}).get("world_board") or {}
     ws = d.get("world_state") or {}
-    return _copy.deepcopy({
+    return copy.deepcopy({
         "output_decl": d.get("output_decl"),
         "settings": {k: st[k] for k in _CARRY_SETTINGS if k in st},
         "world_board": {k: wb[k] for k in _CARRY_BOARD if isinstance(wb, dict) and k in wb},
@@ -3948,7 +3932,7 @@ def output_decl_default() -> Dict[str, Any]:
 
 def get_output_decl(channel_id: str) -> Dict[str, Any]:
     """선언 층 읽기. 없으면 기본값 **사본**(읽기가 파일을 만들지 않는다)."""
-    decl = get_domain(channel_id).get("output_decl")
+    decl = _get_domain_field(channel_id, "output_decl", None)
     out = output_decl_default()
     if isinstance(decl, dict):
         out.update(decl)
@@ -4018,9 +4002,9 @@ def set_output_rules(channel_id: str, rules: Dict[str, Any]) -> None:
 
 
 def get_world_state(channel_id: str) -> Dict[str, Any]:
-    ws = get_domain(channel_id).get("world_state")
+    ws = _get_domain_field(channel_id, "world_state", None)
     if not isinstance(ws, dict):
-        ws = __import__("copy").deepcopy(config.DEFAULT_WORLD_STATE)  # [2026-09-24 감사] 얕은 사본 공유 방지
+        ws = copy.deepcopy(config.DEFAULT_WORLD_STATE)  # [2026-09-24 감사] 얕은 사본 공유 방지
     # Backfill new fields for legacy sessions
     if "doom_clocks" not in ws or not isinstance(ws.get("doom_clocks"), list):
         ws["doom_clocks"] = []
@@ -4075,7 +4059,7 @@ def set_current_risk(channel_id: str, risk: str) -> None:
     update_world_state(channel_id, ws)
 
 def get_quest_board(channel_id: str) -> Dict[str, Any]:
-    return get_domain(channel_id).get("quest_board")
+    return _get_domain_field(channel_id, "quest_board", None)
 
 def update_quest_board(channel_id: str, board: Dict[str, Any]) -> None:
     d = get_domain(channel_id)
@@ -4084,7 +4068,7 @@ def update_quest_board(channel_id: str, board: Dict[str, Any]) -> None:
 
 # Settings
 def is_session_locked(channel_id: str) -> bool:
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     settings: Dict[str, Any] = d.get("settings", {})
     return settings.get("session_locked", False)
 
@@ -4118,7 +4102,7 @@ def get_active_modules(channel_id: str) -> List[str]:
     """현재 활성화된 모듈 리스트를 반환합니다.
     핵심 4모듈(judgment, doom, anomaly, mental)은 항상 활성.
     board/mind 등 부가 모듈은 **기본 ON**이며 명시적 off(disabled_modules)만 이를 끈다."""
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     settings = d.get("settings", {}) or {}
     stored = set(settings.get("active_modules", []) or [])
     disabled = set(settings.get("disabled_modules", []) or [])
@@ -4153,7 +4137,7 @@ def toggle_module(channel_id: str, module_name: str, active: bool) -> None:
 def is_vigor_composure_active(channel_id: str) -> bool:
     """활력/평형 모듈 활성 여부.
     명시적으로 끄지 않은 한 항상 ON (기본 True → 레거시 채널 무손실)."""
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     return bool(d.get("settings", {}).get("vigor_composure_enabled", True))
 
 def set_vigor_composure_active(channel_id: str, active: bool) -> None:
@@ -4167,7 +4151,7 @@ def set_response_mode(channel_id: str, mode: str) -> None:
     save_domain(channel_id, d)
 
 def get_response_mode(channel_id: str) -> str:
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     return d["settings"].get("response_mode", "auto")
 
 # [2026-08-11 비일상적응도 삭제] get_abnormal_mode / set_abnormal_mode 및 settings.abnormal_mode
@@ -4291,14 +4275,14 @@ def append_history_log(channel_id: str, role: str, content: str, message_id: Opt
 
 
 def get_history(channel_id: str) -> List[Dict[str, str]]:
-    return get_domain(channel_id).get("history", [])
+    return _get_domain_field(channel_id, "history", [])
 
 def get_pending_actions(channel_id: str) -> Dict[str, Dict]:
     """수동 모드에서 축적된 PC 행동을 수집.
     마지막 Model 응답 이후의 PC 메시지를 역매핑하여 반환.
     Returns: { user_id: {"mask": str, "actions": [str]} }
     """
-    d = get_domain(channel_id)
+    d = _peek_domain(channel_id)
     history = d.get("history", [])
     participants = d.get("participants", {})
 
@@ -4331,7 +4315,7 @@ def get_pending_actions(channel_id: str) -> Dict[str, Dict]:
 # =========================================================
 
 def get_party_status_context(channel_id: str) -> str:
-    participants = get_domain(channel_id).get("participants", {})
+    participants = _peek_domain(channel_id).get("participants", {})
     if not participants: return "Active Players: None"
     from game_character import format_status_effects
     active = []
@@ -4355,7 +4339,7 @@ def get_party_status_context(channel_id: str) -> str:
 
 # NPC Memory
 def get_session_ai_memory(channel_id: str) -> Dict[str, Any]:
-    return get_domain(channel_id).get("ai_session_memory", {})
+    return _get_domain_field(channel_id, "ai_session_memory", {})
 
 def update_session_ai_memory(channel_id: str, updates: Dict[str, Any]) -> None:
     d = get_domain(channel_id)
@@ -4498,7 +4482,7 @@ def get_prev_fingerprint(channel_id: str) -> Dict[str, Any]:
 
 # Bot Active State
 def get_bot_active(channel_id: str) -> bool:
-    return get_domain(channel_id).get("bot_active", True)
+    return _peek_domain(channel_id).get("bot_active", True)
 
 def set_bot_active(channel_id: str, active: bool) -> None:
     d = get_domain(channel_id)
@@ -4506,7 +4490,7 @@ def set_bot_active(channel_id: str, active: bool) -> None:
     save_domain(channel_id, d)
 # OOC Mode Toggle (channel-level)
 def get_ooc_mode(channel_id: str) -> bool:
-    return get_domain(channel_id).get("ooc_mode", False)
+    return _peek_domain(channel_id).get("ooc_mode", False)
 
 def set_ooc_mode(channel_id: str, active: bool) -> None:
     d = get_domain(channel_id)
@@ -4573,12 +4557,12 @@ def save_telescope_log(channel_id: str, turn: int, telescope_data: Dict[str, Any
 
 def get_telescope_logs(channel_id: str, limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """Return stored telescope logs (optionally last N)."""
-    logs = get_domain(channel_id).get("telescope_logs", [])
+    logs = _peek_domain(channel_id).get("telescope_logs", [])
     if not isinstance(logs, list):
         return []
     if isinstance(limit, int) and limit > 0:
-        return logs[-limit:]
-    return logs
+        return copy.deepcopy(logs[-limit:])
+    return copy.deepcopy(logs)
 
 
 def build_telescope_context(channel_id: str, n: int = 3) -> str:
@@ -4776,8 +4760,7 @@ def reset_session_state(channel_id: str) -> None:
     _rows_r = None
     try:
         import sqlite_store as _ss_r
-        if getattr(config, "V10_NPCS_READ_FROM_SQLITE", False):
-            _rows_r = _ss_r.read_npcs(channel_id)
+        _rows_r = _ss_r.read_npcs(channel_id)
     except Exception:
         _ss_r, _rows_r = None, None
     _src_npcs: Dict[str, Any] = dict(d.get("npcs") or {})
@@ -4830,12 +4813,11 @@ def reset_session_state(channel_id: str) -> None:
     # [2026-09-14 W4] 내부 위키 수명 — 페이지는 npcs와 **같은 정책**이다.
     #   play 절·리비전 전량 + source ∉ {lore, manual} 페이지 삭제. lore 절·lore 페이지는 생존.
     #   (npcs 블록 밖에 둔다: 위키 페이지는 d["npcs"]가 비어 있어도 DB에 남아 있을 수 있다.)
-    if getattr(config, "WIKI_PAGES", False):
-        try:
-            import wiki_store
-            wiki_store.clear_play(channel_id)
-        except Exception as _e:
-            logging.debug(f"[Wiki] clear_play skipped: {_e}")
+    try:
+        import wiki_store
+        wiki_store.clear_play(channel_id)
+    except Exception as _e:
+        logging.debug(f"[Wiki] clear_play skipped: {_e}")
 
     # [2026-09-14 W4] 휘발 회상 흔적 — 프로세스 메모리라 DB 삭제가 못 건드린다.
     #   안 비우면 옛 세션 이름이 다음 턴 [Recall] trace 영수증에 섞인다.
@@ -4923,7 +4905,7 @@ def reset_session_state(channel_id: str) -> None:
 
 def get_chronicles(channel_id: str) -> list:
     """저장된 연대기 목록 조회."""
-    return get_domain(channel_id).get("chronicles", [])
+    return _get_domain_field(channel_id, "chronicles", [])
 
 # [2026-07-18 고아 삭제] get_latest_chronicle — 연대기 주입은 별도 경로(S9/chronicle) 생존, 이 편의 게터만 잉여 (dead_scan 참조0 확인, git 이력 복원 가능)
 
